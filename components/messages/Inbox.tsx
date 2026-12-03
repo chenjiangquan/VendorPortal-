@@ -21,19 +21,20 @@ function ProductCard({card}:{card:Card}) {
   return <a className="flex items-center gap-3 rounded border border-line bg-white p-2 text-sm font-semibold text-ink" href={card.url} target="_blank" rel="noopener noreferrer">
     {card.image && <img alt="" src={card.image} className="h-12 w-12 shrink-0 rounded object-cover" />}<span>{card.title}</span></a>;
 }
-export function BuyerAccess({product,contact,expired,single}:{product?:string;contact?:string;expired:boolean;single?:boolean}) {
+export function BuyerAccess({product,contact,expired,single,replyNotice}:{product?:string;contact?:string;expired:boolean;single?:boolean;replyNotice?:string}) {
   const [mounted,setMounted]=useState(false), [busy,setBusy]=useState(false), [notice,setNotice]=useState("");
   useEffect(()=>setMounted(true),[]);
-  return <form className="mx-auto my-12 max-w-sm space-y-4 rounded-lg border border-line bg-white p-6" onSubmit={async e=>{
+  return <form className={single?"w-full space-y-4 p-5 sm:p-6":"mx-auto my-12 max-w-sm space-y-4 rounded-lg border border-line bg-white p-6"} onSubmit={async e=>{
     e.preventDefault(); const email=String(new FormData(e.currentTarget).get("email")||"").trim();setBusy(true);
     try {const r=await fetch("/api/messages/buyer/access",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,product,contact,single})});
       setNotice(r.ok?"Check your email. Open the sign-in link in this browser.":(await r.json()).error);
     } catch {setNotice("Connection failed. Please try again.");} finally {setBusy(false);}
   }}>
-    <h2 className="text-lg font-semibold">Sign in to your inbox</h2>
+    {single?<p className="text-sm text-ink">Enter your email to message this brand. No password needed.</p>:<h2 className="text-lg font-semibold">Sign in to your inbox</h2>}
     {expired && <p role="alert">That link has expired. Request a new one.</p>}
     <label className="block text-sm">Email address<input type="email" name="email" autoComplete="email" required className="mt-2 w-full rounded border border-line p-2"/></label>
     <button className="rounded bg-ink px-4 py-2 text-white disabled:opacity-50" disabled={busy||!mounted}>Email me a sign-in link</button>
+    {replyNotice&&<p className="text-sm text-slate-600">{replyNotice}</p>}
     <p className="text-sm" role="status">{notice}</p>
   </form>;
 }

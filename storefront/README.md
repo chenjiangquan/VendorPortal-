@@ -51,7 +51,12 @@ Stopping the preview clears its data. Only the synthetic accounts below work.
    `shopify_vendor_name` (or company name when unset). Unavailable or ambiguous matches do not send.
 5. Optional reply alerts: set server-only `MESSAGE_RESEND_API_KEY` and `MESSAGE_EMAIL_FROM`
    to a verified sender. Emails contain an authenticated inbox link, not message text or a
-   login credential. In-app delivery does not depend on email. Failed notification attempts are
+   login credential. Buyer reply alerts reuse a Resend idempotency key for the same brand and
+   recipient throughout each UTC day. Vendor alerts are sent only for the first unread buyer
+   message per conversation; further messages do not trigger alerts until the vendor catches up.
+   Login emails are separate.
+   The product dialog only advertises reply emails when both settings are present.
+   In-app delivery does not depend on email. Failed notification attempts are
    logged; automatic email retries are not implemented.
 6. Test two buyers and two suppliers on the unpublished theme before publishing. The local
    fixture is not a test of the real theme layout, real email deliverability or Supabase settings.

@@ -28,9 +28,9 @@ export async function GET(req: NextRequest) {
     else url.hash="message-brand";
     return NextResponse.redirect(url,{headers:{"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
   }
-  const url = failed ? new URL("/messages", portalOrigin()) : new URL("/pages/messages", storefrontOrigin());
-  if (product && handlePattern.test(product)) url.searchParams.set("product", product);
   const contact=z.uuid().safeParse(req.nextUrl.searchParams.get("contact")).data;
+  const url = failed || (contact&&!product) ? new URL("/messages", portalOrigin()) : new URL("/pages/messages", storefrontOrigin());
+  if (product && handlePattern.test(product)) url.searchParams.set("product", product);
   if(contact)url.searchParams.set("contact",contact);
   if (failed) url.searchParams.set("expired", "1");
   return NextResponse.redirect(url, { headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });

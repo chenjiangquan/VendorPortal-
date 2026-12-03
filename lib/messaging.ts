@@ -1,5 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { brandReplyEmail, vendorEnquiryEmail } from "@/lib/inbox-email";
 
 export const buyerSession = () => createClient("dsh-buyer-inbox");
 export const handlePattern = /^[a-z0-9][a-z0-9-]{0,254}$/;
@@ -20,17 +22,16 @@ export async function publicProduct(handle: string) {
     seller: String(p.vendor), gid: "gid://shopify/Product/" + p.id };
 }
 
-export async function notifyRecipient(email: string, incomingSide: string, id: number, contact:string) {
+export async function notifyRecipient(email: string, incomingSide: string, id: number, contact:string, peer:string) {
   const key = process.env.MESSAGE_RESEND_API_KEY, from = process.env.MESSAGE_EMAIL_FROM;
   if (!email || !key || !from) return;
-  const inbox = new URL(incomingSide === "buyer" ? "/vendor/messages" : "/pages/messages",
-    incomingSide === "buyer" ? portalOrigin() : storefrontOrigin());
-  inbox.searchParams.set("contact",contact);
+  const mail=incomingSide==="vendor" ? brandReplyEmail(email,contact,portalOrigin())
+    : await vendorEnquiryEmail(createAdminClient(),contact,peer,id,portalOrigin());
+  if(!mail)return;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json",
-      "Idempotency-Key": "dsh-inbox-" + id },
-    body: JSON.stringify({ from, to: [email], subject: "New message on Direct Source Home",
-      text: "You have a new message. Open your conversation to read and reply: " + inbox.href }),
+      "Idempotency-Key": mail.key },
+    body: JSON.stringify({ from, to: [email], subject:mail.subject, text:mail.text }),
     signal: AbortSignal.timeout(5000)
   });
   if (!response.ok) throw new Error("Notification rejected");

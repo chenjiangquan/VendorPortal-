@@ -46,8 +46,8 @@ async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }
       const [status,message] = mapped[error.code] ?? [503,"Messages are temporarily unavailable."];
       console.warn("Inbox request failed", { task, code: error.code }); return reply({error:message},status);
     }
-    if (task === "send") {
-      after(async () => { try { await notifyRecipient(data.recipient,side,data.id,data.contact); } catch { console.warn("Inbox notification failed", { id: data.id }); } });
+    if (task === "send" && peer) {
+      after(async () => { try { await notifyRecipient(data.recipient,side,data.id,data.contact,peer); } catch { console.warn("Inbox notification failed", { id: data.id }); } });
       return reply({id:data.id},201);
     }
     return task==="unread" ? badge(Number(data)) : reply(data);
