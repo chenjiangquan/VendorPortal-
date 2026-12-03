@@ -107,7 +107,7 @@ export function Sidebar({ role }: { role: "admin" | "vendor" }) {
               <Icon className="h-4 w-4" />
               <span>{t(item.labelKey as any)}</span>
               {count > 0 && (
-                <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-semibold", active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700")}>
+                <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-semibold", item.href === "/vendor/messages" ? "bg-[#b91c1c] text-white" : active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700")}>
                   {count > 99 ? "99+" : count}
                 </span>
               )}

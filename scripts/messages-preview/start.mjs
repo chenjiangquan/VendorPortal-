@@ -14,7 +14,9 @@ function token(user){
  const access_token=enc({alg:"HS256",typ:"JWT"})+"."+enc({sub:user.id,exp:Math.floor(Date.now()/1000)+3600})+"."+Buffer.from(randomUUID()).toString("base64url");
  sessions.set(access_token,user);return {access_token,refresh_token:randomUUID(),token_type:"bearer",expires_in:3600,user};
 }
-const liquid=f=>readFileSync(new URL("../../storefront/"+f,import.meta.url),"utf8").replaceAll("https://vendors.directsourcehome.com",portal).replaceAll("{{ pages.messages.url }}","/pages/messages").replaceAll("{{ section.id }}","preview").replace(/{% comment %}[\s\S]*?{% endcomment %}/g,"").replace(/{% schema %}[\s\S]*?{% endschema %}/g,"").replace(/{%[^%]*%}/g,"");
+const liquid=f=>readFileSync(new URL("../../storefront/"+f,import.meta.url),"utf8")
+ .replace(/{% if pages\.messages\.template_suffix == 'messages' %}([\s\S]*?){% else %}[\s\S]*?{% endif %}/g,"$1")
+ .replaceAll("https://vendors.directsourcehome.com",portal).replaceAll("{{ pages.messages.url }}","/pages/messages").replaceAll("{{ section.id }}","preview").replace(/{% comment %}[\s\S]*?{% endcomment %}/g,"").replace(/{% schema %}[\s\S]*?{% endschema %}/g,"").replace(/{%[^%]*%}/g,"");
 const html=s=>'<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Storefront preview</title><style>body{margin:0;font:16px system-ui;color:#1b2920}header,main{padding:16px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ddd}a{color:#246143}p{line-height:1.6}</style><header><b>Direct Source Home · Local</b>'+liquid("snippets/dsh-messages-entry.liquid")+"</header><main>"+s+"</main>";
 const srv=http.createServer(async(req,res)=>{
  const u=new URL(req.url,store), path=u.pathname;

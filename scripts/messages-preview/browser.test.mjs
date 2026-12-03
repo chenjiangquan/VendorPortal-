@@ -11,6 +11,10 @@ test("storefront header, two product cards, one supplier thread and a private re
  page.on("requestfailed",r=>{if(r.url().includes("/_next/static/"))console.error("Local asset failed:",new URL(r.url()).pathname);});
  const inbox=()=>page.frameLocator('iframe[title="My messages"][id]');
  const txt=String(Date.now());
+ async function assertUnread(badge){
+   await badge.waitFor({state:"visible"});
+   assert.equal(await badge.evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(185, 28, 28)");
+ }
  await page.goto(store);
  await page.getByRole("link",{name:/My messages/}).click();
  await inbox().getByLabel("Email address").fill("buyer@example.test");
@@ -21,27 +25,37 @@ test("storefront header, two product cards, one supplier thread and a private re
  await inbox().getByRole("button",{name:"New message"}).click();
  await inbox().getByLabel("Search suppliers").fill("Oak");
  await inbox().getByRole("button",{name:"Sample Oak Furniture",exact:true}).click();
- async function send(root,body){
-   await root.getByLabel("Message",{exact:true}).fill(body);
-   await root.getByRole("button",{name:"Send",exact:true}).click();
+ async function send(root,body,keyboard=false){
+   const field=root.getByLabel("Message",{exact:true});
+   await field.fill(body);
+   if(keyboard){
+     await field.press("Shift+Enter");
+     assert.equal(await field.inputValue(),body+"\n");
+     await field.dispatchEvent("keydown",{key:"Enter",isComposing:true,bubbles:true,cancelable:true});
+     assert.equal(await field.inputValue(),body+"\n");
+     await field.press("Enter");
+   }else await root.getByRole("button",{name:"Send",exact:true}).click();
    await root.getByText(body,{exact:true}).last().waitFor();
  }
- await send(inbox(),"Catalogue enquiry "+txt);
+ await send(inbox(),"Catalogue enquiry "+txt,true);
  for(const [handle,title] of [["oak-table","Oak dining table"],["oak-chair","Oak dining chair"]]){
    await page.goto(store+"/products/"+handle);
-   await page.getByRole("link",{name:"Ask about this product"}).click();
+   await page.getByRole("link",{name:"Message brand"}).click();
    await inbox().getByRole("heading",{name:"Sample Oak Furniture"}).waitFor();
    await inbox().getByRole("link",{name:title}).first().waitFor();
    await send(inbox(),title+" enquiry "+txt);
  }
  const buyerSummary=await buyer.request.get(portal+"/api/messages/buyer?task=threads");
  assert.equal((await buyerSummary.json()).length,1);
+ await page.goto(store);
  async function supplier(email){
    const ctx=await browser.newContext();const r=await ctx.request.post(portal+"/api/auth/login",{data:{email,password:"preview-only"}});
    assert.equal(r.status(),200);return ctx;
  }
  const vendor=await supplier("vendor@example.test");const back=await vendor.newPage();
  await back.goto(portal+"/vendor/messages");
+ await assertUnread(back.locator('nav a[href="/vendor/messages"]').getByText(/^\d+\+?$/));
+ await assertUnread(back.getByRole("button",{name:/Buyer 00000000/}).getByText(/^\d+$/));
  await back.getByRole("button",{name:/Buyer 00000000/}).click();
  await back.getByRole("link",{name:"Oak dining chair"}).first().waitFor();
  await back.getByRole("link",{name:"Oak dining table"}).first().waitFor();
@@ -55,13 +69,16 @@ test("storefront header, two product cards, one supplier thread and a private re
    assert.ok(Math.abs(bounds.left-bounds.sidebar)<2 && Math.abs(bounds.top-bounds.headerBottom)<2);
    assert.ok(Math.abs(bounds.right-viewport.width)<2 && Math.abs(bounds.bottom-viewport.height)<2 && Math.abs(bounds.composer-viewport.height)<2);
  }
- await send(back,"Yes, we can supply both. "+txt);
+ await send(back,"Yes, we can supply both. "+txt,true);
  const other=await supplier("vendor2@example.test");
  assert.deepEqual(await (await other.request.get(portal+"/api/messages/vendor?task=threads")).json(),[]);
  const peer=(await (await vendor.request.get(portal+"/api/messages/vendor?task=threads")).json())[0].id;
  assert.equal((await other.request.post(portal+"/api/messages/vendor",{headers:{Origin:portal},data:{task:"send",peer,body:"Not my buyer"}})).status(),403);
  await page.setViewportSize({width:390,height:844});
- await page.goto(store); await page.getByRole("link",{name:/My messages/}).click();
+ await page.goto(store);
+ await assertUnread(page.locator(".dsh-inbox-entry small"));
+ await page.getByRole("link",{name:/My messages/}).click();
+ await assertUnread(inbox().getByRole("button",{name:/Sample Oak Furniture/}).getByText(/^\d+$/));
  await inbox().getByRole("button",{name:/Sample Oak Furniture/}).click();
  await inbox().getByText("Yes, we can supply both. "+txt,{exact:true}).last().waitFor();
  const contact=(await buyerSummary.json())[0].id;

@@ -1,6 +1,18 @@
-<a href="{{ pages.messages.url }}" style="display:inline-flex;align-items:center;gap:.35em">
-  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/></svg>
-  My messages <small hidden></small>
+<style>
+  .right-link-icon .dsh-inbox-entry { display:inline-flex; align-items:center; gap:10px; margin-inline:6px; color:#313c46; white-space:nowrap }
+  .dsh-inbox-glyph { position:relative; display:inline-flex; flex:none }
+  .dsh-inbox-glyph svg { display:block; width:35px; height:35px }
+  .dsh-inbox-entry small:not([hidden]) { position:absolute; right:-9px; bottom:-2px; display:grid; place-items:center; min-width:22px; height:22px; padding:0 4px; box-sizing:border-box; border:2px solid white; border-radius:999px; background:#b91c1c; color:white; font:500 12px/1 sans-serif }
+  .dsh-inbox-entry small[hidden] { display:none }
+  @media(max-width:991px){
+    .dsh-inbox-entry .dsh-inbox-label { display:none }
+    .dsh-inbox-glyph svg { width:22px; height:22px }
+    .dsh-inbox-entry small:not([hidden]) { right:-8px; bottom:-5px; min-width:17px; height:17px; font-size:10px; padding:0 2px }
+  }
+</style>
+<a class="dsh-inbox-entry" aria-label="My messages" title="My messages" href="{% if pages.messages.template_suffix == 'messages' %}{{ pages.messages.url }}{% else %}{{ routes.root_url }}?view=dsh-messages{% endif %}">
+  <span class="dsh-inbox-glyph"><svg aria-hidden="true" width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/></svg><small hidden></small></span>
+  <span class="dsh-inbox-label">My messages</span>
 </a>
 <script>
   (() => {
@@ -11,6 +23,7 @@
         const res = await fetch('https://vendors.directsourcehome.com/api/messages/buyer?task=unread', { credentials: 'include', cache: 'no-store' });
         if (!res.ok) return;
         const count = await res.json();
+        badge.closest('a').setAttribute('aria-label', count > 0 ? 'My messages, ' + count + ' unread' : 'My messages');
         badge.hidden = !(count > 0);
         badge.textContent = count > 99 ? '99+' : String(count);
       } catch { /* The inbox link still works without a badge. */ }

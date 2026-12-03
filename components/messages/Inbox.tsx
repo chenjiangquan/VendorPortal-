@@ -78,7 +78,7 @@ export function Inbox({side,product,contact}:{side:Side;product?:string;contact?
           {matches.map(v=><button className="flex w-full items-center gap-2 border-b border-line p-4 text-left text-sm hover:bg-panel" key={v.id} onClick={()=>open(v)}><Factory size={17}/>{v.name}</button>)}
           {!matches.length&&<p className="p-4 text-sm text-slate-500">No suppliers found.</p>}</>:
           <>{threads.map(v=><button className={"block w-full border-b border-line p-4 text-left "+(v.id===peer?.id?"bg-panel":"hover:bg-panel")} key={v.id} onClick={()=>open(v)}>
-            <div className="flex justify-between gap-2 text-sm font-semibold"><span>{v.name}</span>{v.unread>0&&<span className="rounded bg-ink px-2 text-white">{v.unread}</span>}</div>
+            <div className="flex justify-between gap-2 text-sm font-semibold"><span>{v.name}</span>{v.unread>0&&<span className="rounded bg-[#b91c1c] px-2 text-white">{v.unread}</span>}</div>
             <p className="mt-1 truncate text-sm text-slate-500">{v.preview}</p>
             {side==="vendor"&&v.sender==="buyer"&&<small className="text-amber-800">{tr("Awaiting reply","待回复")}</small>}
           </button>)}
@@ -131,7 +131,11 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
       {attachment&&<div className="flex items-center gap-2"><ProductCard card={attachment.card}/><button aria-label="Remove product" type="button" onClick={onRemove}><X size={16}/></button></div>}
       {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
       <label className="sr-only" htmlFor="message-body">{tr("Message","消息")}</label>
-      <textarea id="message-body" rows={2} maxLength={4000} value={draft} onChange={e=>setDraft(e.target.value)} placeholder={tr("Write a message…","输入消息…")} className="w-full rounded border border-line p-2 text-sm"/>
+      <textarea id="message-body" rows={2} maxLength={4000} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
+        if(e.key!=="Enter"||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)return;
+        e.preventDefault();
+        if(!e.repeat&&!busy&&draft.trim())e.currentTarget.form?.requestSubmit();
+      }} placeholder={tr("Write a message…","输入消息…")} className="w-full rounded border border-line p-2 text-sm"/>
       <div className="flex justify-end"><button disabled={busy||!draft.trim()} className="flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm text-white disabled:opacity-40"><Send size={15}/>{tr("Send","发送")}</button></div>
     </form>
   </article>;

@@ -1,3 +1,4 @@
-{% if product and pages.messages != blank %}
-  <a href="{{ pages.messages.url }}?product={{ product.handle | url_encode }}">Ask about this product</a>
+{% if product %}
+  {% comment %}Render beside the wholesale price button in the product contact row.{% endcomment %}
+  <a class="dsh-product-enquiry" href="{% if pages.messages.template_suffix == 'messages' %}{{ pages.messages.url }}?{% else %}{{ routes.root_url }}?view=dsh-messages&amp;{% endif %}product={{ product.handle | url_encode }}">Message brand</a>
 {% endif %}
