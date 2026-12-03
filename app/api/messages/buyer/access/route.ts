@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { z } from "zod";
 import { buyerSession, handlePattern, portalOrigin, storefrontOrigin } from "@/lib/messaging";
+import { syncBuyerCustomer } from "@/lib/enquiry-customer";
+import { shopifyGraphQL } from "@/lib/shopify";
 
 export async function POST(req: NextRequest) {
   if (req.headers.get("origin") !== portalOrigin() || !req.headers.get("content-type")?.includes("application/json"))
@@ -21,7 +23,19 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get("code");
   const product = req.nextUrl.searchParams.get("product");
-  const failed = !code || (await (await buyerSession()).auth.exchangeCodeForSession(code)).error;
+  const result = code ? await (await buyerSession()).auth.exchangeCodeForSession(code) : null;
+  const user = result?.data.user;
+  const email = user?.email;
+  const failed = !result || !!result.error || !user?.email_confirmed_at || !email;
+  if (!failed) {
+    after(async () => {
+      try {
+        await syncBuyerCustomer(email, "login", shopifyGraphQL);
+      } catch {
+        console.warn("Verified buyer login customer sync incomplete");
+      }
+    });
+  }
   if(product&&handlePattern.test(product)&&req.nextUrl.searchParams.get("view")==="brand"){
     const url=failed?new URL("/messages",portalOrigin()):new URL("/products/"+product,storefrontOrigin());
     if(failed){url.searchParams.set("view","brand");url.searchParams.set("product",product);url.searchParams.set("expired","1");}

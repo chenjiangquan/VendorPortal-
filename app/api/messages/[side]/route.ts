@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buyerSession, handlePattern, publicProduct, portalOrigin, storefrontOrigin, notifyRecipient } from "@/lib/messaging";
-import { syncEnquiryCustomer } from "@/lib/enquiry-customer";
+import { syncBuyerCustomer } from "@/lib/enquiry-customer";
 import { shopifyGraphQL } from "@/lib/shopify";
 
 const input = z.object({ task: z.enum(["threads","unread","directory","contact","resolve","history","read","send","logout"]),
@@ -53,7 +53,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }
       if (side === "buyer" && email && user.email_confirmed_at && user.app_metadata.factory_enquiry_synced !== true) {
         after(async () => {
           try {
-            await syncEnquiryCustomer(email, shopifyGraphQL);
+            await syncBuyerCustomer(email, "enquiry", shopifyGraphQL);
             // Only server-managed metadata: buyers cannot mark their own sync complete.
             const { error } = await createAdminClient().auth.admin.updateUserById(user.id, {
               app_metadata: { factory_enquiry_synced: true }
