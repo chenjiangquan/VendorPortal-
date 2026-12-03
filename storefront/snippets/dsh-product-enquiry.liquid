@@ -1,4 +1,43 @@
 {% if product %}
   {% comment %}Render beside the wholesale price button in the product contact row.{% endcomment %}
-  <a class="dsh-product-enquiry" href="{% if pages.messages.template_suffix == 'messages' %}{{ pages.messages.url }}?{% else %}{{ routes.root_url }}?view=dsh-messages&amp;{% endif %}product={{ product.handle | url_encode }}">Message brand</a>
+  <a class="dsh-product-enquiry" aria-haspopup="dialog" href="https://vendors.directsourcehome.com/messages?view=brand&amp;product={{ product.handle | url_encode }}">Message brand</a>
+  <dialog class="dsh-brand-dialog" aria-label="Message brand">
+    <header><strong>Message brand</strong><button type="button" aria-label="Close conversation">&times;</button></header>
+  </dialog>
+  <style>
+    .dsh-brand-dialog { position:fixed; inset:0; margin:auto; padding:0; width:min(520px,94vw); height:min(660px,90dvh); max-height:94dvh; border:1px solid #dedede; border-radius:8px; background:white; color:#313c46; }
+    .dsh-brand-dialog[open] { display:flex; flex-direction:column; }
+    .dsh-brand-dialog:not([open]) { display:none; }
+    .dsh-brand-dialog::backdrop { background:rgb(20 27 31 / 45%); }
+    .dsh-brand-dialog > header { display:flex; align-items:center; justify-content:space-between; padding:4px 12px; border-bottom:1px solid #dedede; }
+    .dsh-brand-dialog > header button { width:40px; height:40px; border:0; background:transparent; color:inherit; font:24px/1 sans-serif; cursor:pointer; }
+    .dsh-brand-dialog iframe { display:block; flex:1; min-height:0; width:100%; border:0; }
+  </style>
+  <script>
+    (() => {
+      const dialog = document.currentScript.previousElementSibling.previousElementSibling;
+      const link = dialog.previousElementSibling;
+      if (!dialog.showModal) return;
+      function openChat() {
+        if (dialog.open) return;
+        const frame = document.createElement('iframe');
+        frame.title = 'Brand conversation';
+        frame.src = link.href;
+        dialog.append(frame);
+        dialog.showModal();
+      }
+      link.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        openChat();
+      });
+      dialog.querySelector('button').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => {
+        dialog.querySelector('iframe')?.remove();
+        if (location.hash === '#message-brand') history.replaceState(history.state, '', location.pathname + location.search);
+        link.focus({preventScroll:true});
+      });
+      if (location.hash === '#message-brand') openChat();
+    })();
+  </script>
 {% endif %}

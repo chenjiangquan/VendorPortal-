@@ -21,12 +21,12 @@ function ProductCard({card}:{card:Card}) {
   return <a className="flex items-center gap-3 rounded border border-line bg-white p-2 text-sm font-semibold text-ink" href={card.url} target="_blank" rel="noopener noreferrer">
     {card.image && <img alt="" src={card.image} className="h-12 w-12 shrink-0 rounded object-cover" />}<span>{card.title}</span></a>;
 }
-export function BuyerAccess({product,contact,expired}:{product?:string;contact?:string;expired:boolean}) {
+export function BuyerAccess({product,contact,expired,single}:{product?:string;contact?:string;expired:boolean;single?:boolean}) {
   const [mounted,setMounted]=useState(false), [busy,setBusy]=useState(false), [notice,setNotice]=useState("");
   useEffect(()=>setMounted(true),[]);
   return <form className="mx-auto my-12 max-w-sm space-y-4 rounded-lg border border-line bg-white p-6" onSubmit={async e=>{
     e.preventDefault(); const email=String(new FormData(e.currentTarget).get("email")||"").trim();setBusy(true);
-    try {const r=await fetch("/api/messages/buyer/access",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,product,contact})});
+    try {const r=await fetch("/api/messages/buyer/access",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,product,contact,single})});
       setNotice(r.ok?"Check your email. Open the sign-in link in this browser.":(await r.json()).error);
     } catch {setNotice("Connection failed. Please try again.");} finally {setBusy(false);}
   }}>
@@ -37,7 +37,7 @@ export function BuyerAccess({product,contact,expired}:{product?:string;contact?:
     <p className="text-sm" role="status">{notice}</p>
   </form>;
 }
-export function Inbox({side,product,contact}:{side:Side;product?:string;contact?:string}) {
+export function Inbox({side,product,contact,single=false}:{side:Side;product?:string;contact?:string;single?:boolean}) {
   const {language}=useI18n(); const tr=(en:string,zh:string)=>side==="vendor"&&language==="zh"?zh:en;
   const [threads,setThreads]=useState<Thread[]>([]), [peer,select]=useState<Peer|null>(null);
   const [directory,setDirectory]=useState(false),[q,query]=useState(""),[matches,setMatches]=useState<Peer[]>([]);
@@ -45,13 +45,14 @@ export function Inbox({side,product,contact}:{side:Side;product?:string;contact?
   const [error,err]=useState(""),[ready,setReady]=useState(false);
   const pendingContact=useRef(contact);
   useEffect(()=>{
+    if(single)return;
     let live=true;
     const load=()=>api<Thread[]>(side,"threads").then(v=>{if(live){setThreads(v);setReady(true);
       if(side==="vendor"&&pendingContact.current){const found=v.find(t=>t.id===pendingContact.current);
         pendingContact.current=undefined;if(found)select(found);else err("Conversation unavailable.");}
     }}).catch(e=>live&&err(e.message));
     void load(); const id=window.setInterval(load,15000);return()=>{live=false;clearInterval(id);};
-  },[side,revision]);
+  },[side,revision,single]);
   useEffect(()=>{
     if(!product)return;let live=true;
     api<Peer & {product:Card}>(side,"resolve",{product}).then(v=>{if(live){select(v);attach({handle:product,card:v.product});}})
@@ -68,6 +69,11 @@ export function Inbox({side,product,contact}:{side:Side;product?:string;contact?
     return()=>{live=false;clearTimeout(id);};
   },[side,directory,q]);
   function open(p:Peer|null){select(p);attach(null);setDirectory(false);err("");}
+  if(single){
+    if(error)return <p role="alert" className="p-4 text-red-800">{error}</p>;
+    if(!peer)return <p role="status" className="p-4 text-sm text-slate-600">Opening conversation…</p>;
+    return <Conversation key={peer.id} {...{side,peer,attachment,tr}} onRemove={()=>attach(null)}/>;
+  }
   return <section className={side==="vendor" ? "flex h-full min-h-0 flex-col" : "mx-auto max-w-6xl"}>
     {error && <p role="alert" className="mb-2 bg-red-50 p-3 text-red-800">{error}</p>}
     <div className={side==="vendor" ? "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-white md:grid-cols-[clamp(220px,28%,380px)_minmax(0,1fr)]" : "grid min-h-[520px] overflow-hidden rounded-lg border border-line bg-white md:grid-cols-[minmax(215px,32%)_1fr]"}>
@@ -90,7 +96,7 @@ export function Inbox({side,product,contact}:{side:Side;product?:string;contact?
     {side==="buyer"&&<button className="mt-3 text-sm underline" onClick={async()=>{try{await api(side,"logout",{},true);location.reload();}catch(e){err((e as Error).message);}}}>Sign out of inbox</button>}
   </section>;
 }
-function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:Side;peer:Peer;attachment:Attachment|null;onRemove:()=>void;onBack:()=>void;onChange:()=>void;tr:(en:string,zh:string)=>string}) {
+function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:Side;peer:Peer;attachment:Attachment|null;onRemove:()=>void;onBack?:()=>void;onChange?:()=>void;tr:(en:string,zh:string)=>string}) {
   const [messages,setMessages]=useState<Msg[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false);
   const [error,err]=useState(""),[more,setMore]=useState(false),[rev,bump]=useState(0);
   const read=useRef(0), older=useRef(false),end=useRef<HTMLDivElement>(null),last=useRef(0);
@@ -105,7 +111,7 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
         const latest=rows.at(-1)?.id;
         if(latest&&latest!==last.current){last.current=latest;requestAnimationFrame(()=>end.current?.scrollIntoView({block:"nearest"}));}
         if(latest&&latest>read.current&&document.visibilityState==="visible"){
-          await api(side,"read",{peer:peer.id,cursor:latest},true);if(live){read.current=latest;change.current();window.dispatchEvent(new Event("inbox-read"));}
+          await api(side,"read",{peer:peer.id,cursor:latest},true);if(live){read.current=latest;change.current?.();window.dispatchEvent(new Event("inbox-read"));}
         }
       }catch(e){if(live)err((e as Error).message);}
     }
@@ -113,10 +119,10 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
   },[side,peer.id,rev]);
   async function previous(){try{const rows=await api<Msg[]>(side,"history",{peer:peer.id,cursor:messages[0].id});older.current=true;
     setMessages(prev=>[...new Map([...rows,...prev].map(m=>[m.id,m])).values()]);setMore(rows.length===50);}catch(e){err((e as Error).message);}}
-  return <article className="flex min-h-0 min-w-0 flex-col">
-    <header className="flex min-h-16 items-center gap-2 border-b border-line px-4"><button className="md:hidden" title="Back" aria-label="Back" onClick={onBack}><ArrowLeft size={20}/></button>
+  return <article className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <header className="flex min-h-16 items-center gap-2 border-b border-line px-4">{onBack&&<button className="md:hidden" title="Back" aria-label="Back" onClick={onBack}><ArrowLeft size={20}/></button>}
       <MessageSquare size={18}/><h2 className="font-semibold">{peer.name}</h2></header>
-    <div className={side==="vendor" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "h-[45vh] max-h-[55vh] min-h-56 flex-1 basis-auto overflow-y-auto p-4"}>
+    <div className={side==="vendor"||!onBack ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "h-[45vh] max-h-[55vh] min-h-56 flex-1 basis-auto overflow-y-auto p-4"}>
       {more&&<button onClick={previous} className="text-sm underline">{tr("Earlier messages","更早的消息")}</button>}
       {messages.map(m=><div key={m.id} className={"my-3 flex flex-col "+(m.sender===side?"items-end":"items-start")}>
         <div className={"max-w-[90%] space-y-2 rounded-lg p-3 "+(m.sender===side?"bg-emerald-50":"bg-panel")}>{m.product&&<ProductCard card={m.product}/>}
@@ -125,7 +131,7 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
       </div>)}<div ref={end}/></div>
     <form className="space-y-2 border-t border-line p-4" onSubmit={async e=>{e.preventDefault();if(!draft.trim()||busy)return;setBusy(true);err("");
       try{await api(side,"send",{peer:peer.id,body:draft.trim(),...(attachment?{product:attachment.handle}:{})},true);
-        setDraft("");onRemove();onChange();bump(v=>v+1);
+        setDraft("");onRemove();onChange?.();bump(v=>v+1);
       }catch(e){err((e as Error).message);}finally{setBusy(false);}
     }}>
       {attachment&&<div className="flex items-center gap-2"><ProductCard card={attachment.card}/><button aria-label="Remove product" type="button" onClick={onRemove}><X size={16}/></button></div>}

@@ -38,13 +38,24 @@ test("storefront header, two product cards, one supplier thread and a private re
    await root.getByText(body,{exact:true}).last().waitFor();
  }
  await send(inbox(),"Catalogue enquiry "+txt,true);
+ const chat=()=>page.frameLocator('dialog iframe[title="Brand conversation"]');
+ const lists=[];
+ const track=req=>{if(["threads","directory"].includes(new URL(req.url()).searchParams.get("task")))lists.push(req.url());};
  for(const [handle,title] of [["oak-table","Oak dining table"],["oak-chair","Oak dining chair"]]){
    await page.goto(store+"/products/"+handle);
+   page.on("request",track);
+   assert.equal(await page.locator("dialog iframe").count(),0);
    await page.getByRole("link",{name:"Message brand"}).click();
-   await inbox().getByRole("heading",{name:"Sample Oak Furniture"}).waitFor();
-   await inbox().getByRole("link",{name:title}).first().waitFor();
-   await send(inbox(),title+" enquiry "+txt);
+   await chat().getByRole("heading",{name:"Sample Oak Furniture"}).waitFor();
+   await chat().getByText("Catalogue enquiry "+txt,{exact:true}).waitFor();
+   await chat().getByRole("link",{name:title}).first().waitFor();
+   await send(chat(),title+" enquiry "+txt,true);
+   await page.getByRole("button",{name:"Close conversation"}).click();
+   await page.locator("dialog iframe").waitFor({state:"detached"});
+   assert.equal(page.url(),store+"/products/"+handle);
+   page.off("request",track);
  }
+ assert.deepEqual(lists,[]);
  const buyerSummary=await buyer.request.get(portal+"/api/messages/buyer?task=threads");
  assert.equal((await buyerSummary.json()).length,1);
  await page.goto(store);
@@ -87,4 +98,24 @@ test("storefront header, two product cards, one supplier thread and a private re
  await inbox().getByText("Yes, we can supply both. "+txt,{exact:true}).last().waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  } finally {await browser.close();}
+});
+
+test("email sign-in from the product returns to the same brand dialog", {timeout:90000},async()=>{
+ const browser=await chromium.launch({channel:"chrome",headless:true});
+ try{
+   const page=await browser.newPage({viewport:{width:390,height:844}});
+   await page.goto(store+"/products/oak-table");
+   await page.getByRole("link",{name:"Message brand"}).click();
+   const frame=page.frameLocator('dialog iframe');
+   await frame.getByLabel("Email address").fill("buyer2@example.test");
+   await frame.getByRole("button",{name:"Email me a sign-in link"}).click();
+   await frame.getByText(/Check your email/).waitFor();
+   await page.goto(store+"/mail");
+   await page.getByRole("link",{name:"Sign in as buyer2@example.test"}).click();
+   await frame.getByRole("heading",{name:"Sample Oak Furniture"}).waitFor();
+   assert.equal(page.url(),store+"/products/oak-table#message-brand");
+   await page.getByRole("button",{name:"Close conversation"}).click();
+   await page.waitForURL(store+"/products/oak-table");
+   await page.locator("dialog iframe").waitFor({state:"detached"});
+ }finally{await browser.close();}
 });

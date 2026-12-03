@@ -1,6 +1,7 @@
 # Direct Source Home messaging
 
-The header and product links lead to the same Shopify page. Inbox identities are verified
+The header opens the full inbox. The product button opens an on-demand dialog for the
+current supplier only; closing it unloads the chat. Inbox identities are verified
 email accounts, not browser IDs or Shopify Liquid customer IDs. The buyer's Supabase PKCE
 session uses a different cookie from the vendor portal. Reopening a listing attaches a new
 snapshot to the next message; the unique conversation key is the buyer and vendor, not the product.
@@ -39,7 +40,9 @@ Stopping the preview clears its data. Only the synthetic accounts below work.
    this folder into the matching theme directories. Create a Shopify page with handle
    `messages` and assign template `page.messages`. Render
    `{% render 'dsh-messages-entry' %}` near the account link in both desktop and mobile headers.
-   Render `{% render 'dsh-product-enquiry', product: product %}` next to the product seller.
+   Replace the old inline product enquiry link with
+   `{% render 'dsh-product-enquiry', product: product %}` beside the wholesale price button.
+   Deploy the portal's `/messages?view=brand&product=...` support before enabling this snippet.
    On a factory collection page, optionally set the single-line text metafield
    `custom.portal_vendor_id` to its portal vendor UUID and render `dsh-contact-factory`.
    If using another portal domain, change the portal origin in the Liquid files too.
