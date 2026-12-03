@@ -3,6 +3,8 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buyerSession, handlePattern, publicProduct, portalOrigin, storefrontOrigin, notifyRecipient } from "@/lib/messaging";
+import { syncEnquiryCustomer } from "@/lib/enquiry-customer";
+import { shopifyGraphQL } from "@/lib/shopify";
 
 const input = z.object({ task: z.enum(["threads","unread","directory","contact","resolve","history","read","send","logout"]),
   peer: z.uuid().optional(), product: z.string().regex(handlePattern).optional(),
@@ -47,6 +49,21 @@ async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }
       console.warn("Inbox request failed", { task, code: error.code }); return reply({error:message},status);
     }
     if (task === "send" && peer) {
+      const email = user.email;
+      if (side === "buyer" && email && user.email_confirmed_at && user.app_metadata.factory_enquiry_synced !== true) {
+        after(async () => {
+          try {
+            await syncEnquiryCustomer(email, shopifyGraphQL);
+            // Only server-managed metadata: buyers cannot mark their own sync complete.
+            const { error } = await createAdminClient().auth.admin.updateUserById(user.id, {
+              app_metadata: { factory_enquiry_synced: true }
+            });
+            if (error) throw error;
+          } catch {
+            console.warn("Factory enquiry customer sync incomplete", { messageId: data.id });
+          }
+        });
+      }
       after(async () => { try { await notifyRecipient(data.recipient,side,data.id,data.contact,peer,data.support===true); } catch { console.warn("Inbox notification failed", { id: data.id }); } });
       return reply({id:data.id},201);
     }

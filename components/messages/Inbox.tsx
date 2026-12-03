@@ -137,6 +137,7 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
     }}>
       {attachment&&<div className="flex items-center gap-2"><ProductCard card={attachment.card}/><button aria-label="Remove product" type="button" onClick={onRemove}><X size={16}/></button></div>}
       {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+      {side==="buyer"&&!messages.length&&<p className="text-xs text-slate-600">When you send an enquiry, we save your verified email in our customer records. This does not subscribe you to marketing.</p>}
       <label className="sr-only" htmlFor="message-body">{tr("Message","消息")}</label>
       <textarea id="message-body" rows={2} maxLength={4000} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
         if(e.key!=="Enter"||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)return;

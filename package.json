@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "messages:preview": "node scripts/messages-preview/start.mjs",
-    "messages:test": "node --experimental-strip-types --test scripts/messages-preview/db.test.mjs scripts/messages-preview/reply-email.test.mjs",
+    "messages:test": "node --experimental-strip-types --test scripts/messages-preview/db.test.mjs scripts/messages-preview/reply-email.test.mjs scripts/messages-preview/enquiry-customer.test.mjs",
     "messages:test:browser": "node --test scripts/messages-preview/browser.test.mjs",
     "dev": "next dev",
     "build": "next build",

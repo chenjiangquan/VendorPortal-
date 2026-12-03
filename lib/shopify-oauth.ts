@@ -49,7 +49,7 @@ export function requiredShopifyEnv() {
     shop: normalizeShopDomain(shop),
     clientId,
     clientSecret,
-    scopes,
+    scopes: [...new Set([...scopes.split(",").map(scope => scope.trim()).filter(Boolean), "write_customers"])].join(","),
     appUrl: appUrl.replace(/\/$/, "")
   };
 }
