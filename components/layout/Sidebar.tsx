@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Boxes, ClipboardCheck, Home, KeyRound, Package, Settings, Store, Truck } from "lucide-react";
+import { Boxes, ClipboardCheck, Home, KeyRound, Mail, Package, Settings, Store, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 
@@ -29,6 +29,7 @@ const vendorItems = [
   { href: "/vendor", labelKey: "nav.dashboard", icon: Home },
   { href: "/vendor/products", labelKey: "nav.products", icon: Package },
   { href: "/vendor/orders", labelKey: "nav.orders", icon: Boxes },
+  { href: "/vendor/messages", labelKey: "nav.messages", icon: Mail },
   { href: "/vendor/tracking", labelKey: "nav.tracking", icon: ClipboardCheck },
   { href: "/vendor/settings", labelKey: "nav.settings", icon: Settings },
   { href: "/vendor/change-password", labelKey: "nav.changePassword", icon: KeyRound }
@@ -39,6 +40,22 @@ export function Sidebar({ role }: { role: "admin" | "vendor" }) {
   const { language, setLanguage, t } = useI18n();
   const items = role === "admin" ? adminItems : vendorItems;
   const [counts, setCounts] = useState<SidebarCounts>({ newProducts: 0, editRequests: 0, deleteRequests: 0 });
+  const [unread, setUnread] = useState(0);
+
+  useEffect(() => {
+    if (role !== "vendor") return;
+    let live = true;
+    const update = async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch("/api/messages/vendor?task=unread", {cache:"no-store"});
+        if (response.ok) { const n = await response.json(); if (live) setUnread(Number(n) || 0); }
+      } catch { /* Keep navigation available offline. */ }
+    };
+    void update(); const timer = setInterval(update, 60000);
+    window.addEventListener("inbox-read", update);
+    return () => {live=false;clearInterval(timer);window.removeEventListener("inbox-read", update);};
+  }, [role]);
 
   useEffect(() => {
     if (role !== "admin") return;
@@ -79,7 +96,7 @@ export function Sidebar({ role }: { role: "admin" | "vendor" }) {
           const Icon = item.icon;
           const exactOnly = item.href === `/${role}` || item.href === "/admin/products";
           const active = pathname === item.href || (!exactOnly && pathname.startsWith(`${item.href}/`));
-          const count = getAdminMenuCount(item.href, counts);
+          const count = item.href === "/vendor/messages" ? unread : getAdminMenuCount(item.href, counts);
           return (
             <Link
               key={item.href}

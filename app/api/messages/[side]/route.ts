@@ -1,0 +1,56 @@
+import { NextRequest, NextResponse, after } from "next/server";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { buyerSession, handlePattern, publicProduct, portalOrigin, storefrontOrigin, notifyRecipient } from "@/lib/messaging";
+
+const input = z.object({ task: z.enum(["threads","unread","directory","contact","resolve","history","read","send","logout"]),
+  peer: z.uuid().optional(), product: z.string().regex(handlePattern).optional(),
+  body: z.string().trim().min(1).max(4000).optional(), cursor: z.coerce.number().int().positive().safe().optional(),
+  q: z.string().max(100).optional() }).strict();
+const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
+async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }) {
+  const { side } = await ctx.params;
+  if (side !== "vendor" && side !== "buyer") return reply({ error: "Not found." }, 404);
+  const post = req.method === "POST";
+  if (post && (req.headers.get("origin") !== portalOrigin() || !req.headers.get("content-type")?.includes("application/json")))
+    return reply({ error: "Invalid request origin." }, 403);
+  const parsed = input.safeParse(post ? await req.json().catch(() => null) : Object.fromEntries(req.nextUrl.searchParams));
+  if (!parsed.success) return reply({ error: "Invalid message request." }, 400);
+  const { task, peer, product, cursor, q, body } = parsed.data;
+  if (post !== ["read","send","logout"].includes(task) || (task === "send" && !body) ||
+    (["send","history","read"].includes(task) && !peer) || (task === "read" && !cursor) ||
+    (task === "resolve" && !product) || (product && (!["resolve","send"].includes(task) || side !== "buyer")) ||
+    (side !== "buyer" && ["directory","logout","contact","resolve"].includes(task))) return reply({ error: "Invalid operation." }, 400);
+  const supabase = side === "buyer" ? await buyerSession() : await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  function badge(count:number) {
+    const res=reply(count); const origin=req.headers.get("origin");
+    if (side==="buyer" && origin && [storefrontOrigin(),"https://www.directsourcehome.com"].includes(origin)) {
+      res.headers.set("Access-Control-Allow-Origin", origin);res.headers.set("Access-Control-Allow-Credentials","true");res.headers.set("Vary","Origin");
+    }
+    return res;
+  }
+  if (!user || (side === "buyer" && !user.email_confirmed_at)) return task==="unread" ? badge(0) : reply({ error: "Sign in to see your messages." }, 401);
+  if (task === "logout") { await supabase.auth.signOut({scope:"local"}); return reply(true); }
+  try {
+    const card = product ? await publicProduct(product) : null;
+    if (product && !card) return reply({ error: "This product is unavailable." }, 404);
+    const { data, error } = await createAdminClient().rpc("message_box", {
+      actor: user.id, side, task, peer: peer ?? null, note: body ?? null, card, cursor_id: cursor ?? null, search_term: q || ""
+    });
+    if (error) {
+      const mapped: Record<string,[number,string]> = { "42501":[403,"Conversation unavailable."],
+        P0002:[404,"No active supplier was found for this product."], P0003:[409,"This product has more than one supplier match."],
+        "22023":[400,"Supplier or product unavailable."], P0429:[429,"Please wait a minute before sending another message."] };
+      const [status,message] = mapped[error.code] ?? [503,"Messages are temporarily unavailable."];
+      console.warn("Inbox request failed", { task, code: error.code }); return reply({error:message},status);
+    }
+    if (task === "send") {
+      after(async () => { try { await notifyRecipient(data.recipient,side,data.id,data.contact); } catch { console.warn("Inbox notification failed", { id: data.id }); } });
+      return reply({id:data.id},201);
+    }
+    return task==="unread" ? badge(Number(data)) : reply(data);
+  } catch { return reply({error:"Cannot reach the messaging service. Please try again."},503); }
+}
+export { handle as POST, handle as GET };

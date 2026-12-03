@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "messages:preview": "node scripts/messages-preview/start.mjs",
+    "messages:test": "node --test scripts/messages-preview/db.test.mjs",
+    "messages:test:browser": "node --test scripts/messages-preview/browser.test.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -23,6 +26,7 @@
     "zod": "latest"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@tailwindcss/postcss": "^4.3.0",
     "@types/node": "latest",
     "@types/react": "latest",
@@ -30,6 +34,7 @@
     "autoprefixer": "latest",
     "eslint": "latest",
     "eslint-config-next": "latest",
+    "playwright-core": "^1.65.2",
     "postcss": "latest",
     "tailwindcss": "latest",
     "typescript": "latest"

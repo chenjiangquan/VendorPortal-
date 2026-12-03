@@ -1,0 +1,23 @@
+<a href="{{ pages.messages.url }}" style="display:inline-flex;align-items:center;gap:.35em">
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m3 6 9 7 9-7"/></svg>
+  My messages <small hidden></small>
+</a>
+<script>
+  (() => {
+    const badge = document.currentScript.previousElementSibling.querySelector('small');
+    async function update() {
+      if (document.hidden) return;
+      try {
+        const res = await fetch('https://vendors.directsourcehome.com/api/messages/buyer?task=unread', { credentials: 'include', cache: 'no-store' });
+        if (!res.ok) return;
+        const count = await res.json();
+        badge.hidden = !(count > 0);
+        badge.textContent = count > 99 ? '99+' : String(count);
+      } catch { /* The inbox link still works without a badge. */ }
+    }
+    update();
+    window.addEventListener('pageshow', update);
+    window.addEventListener('focus', update);
+    setInterval(update, 60000);
+  })();
+</script>

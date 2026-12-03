@@ -1,0 +1,3 @@
+{% if product and pages.messages != blank %}
+  <a href="{{ pages.messages.url }}?product={{ product.handle | url_encode }}">Ask about this product</a>
+{% endif %}

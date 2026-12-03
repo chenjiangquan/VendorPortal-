@@ -1,0 +1,138 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Factory, Inbox as InboxIcon, MailPlus, MessageSquare, Search, Send, X } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+
+type Peer = {id:string; name:string};
+type Thread = Peer & {preview:string; unread:number; sender:string};
+type Card = {title:string; image:string|null; url:string};
+type Msg = {id:number; sender:string; body:string; product:Card|null; created_at:string};
+type Attachment = {handle:string; card:Card};
+type Side = "vendor"|"buyer";
+async function api<T>(side:Side, task:string, args:Record<string,string|number>={}, post=false):Promise<T> {
+  const params = {task,...args};
+  const url = "/api/messages/"+side+(post ? "" : "?"+new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)])));
+  const res = await fetch(url,post ? {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(params)} : {cache:"no-store"});
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || "Could not load messages.");
+  return result;
+}
+function ProductCard({card}:{card:Card}) {
+  return <a className="flex items-center gap-3 rounded border border-line bg-white p-2 text-sm font-semibold text-ink" href={card.url} target="_blank" rel="noopener noreferrer">
+    {card.image && <img alt="" src={card.image} className="h-12 w-12 shrink-0 rounded object-cover" />}<span>{card.title}</span></a>;
+}
+export function BuyerAccess({product,contact,expired}:{product?:string;contact?:string;expired:boolean}) {
+  const [mounted,setMounted]=useState(false), [busy,setBusy]=useState(false), [notice,setNotice]=useState("");
+  useEffect(()=>setMounted(true),[]);
+  return <form className="mx-auto my-12 max-w-sm space-y-4 rounded-lg border border-line bg-white p-6" onSubmit={async e=>{
+    e.preventDefault(); const email=String(new FormData(e.currentTarget).get("email")||"").trim();setBusy(true);
+    try {const r=await fetch("/api/messages/buyer/access",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,product,contact})});
+      setNotice(r.ok?"Check your email. Open the sign-in link in this browser.":(await r.json()).error);
+    } catch {setNotice("Connection failed. Please try again.");} finally {setBusy(false);}
+  }}>
+    <h2 className="text-lg font-semibold">Sign in to your inbox</h2>
+    {expired && <p role="alert">That link has expired. Request a new one.</p>}
+    <label className="block text-sm">Email address<input type="email" name="email" autoComplete="email" required className="mt-2 w-full rounded border border-line p-2"/></label>
+    <button className="rounded bg-ink px-4 py-2 text-white disabled:opacity-50" disabled={busy||!mounted}>Email me a sign-in link</button>
+    <p className="text-sm" role="status">{notice}</p>
+  </form>;
+}
+export function Inbox({side,product,contact}:{side:Side;product?:string;contact?:string}) {
+  const {language}=useI18n(); const tr=(en:string,zh:string)=>side==="vendor"&&language==="zh"?zh:en;
+  const [threads,setThreads]=useState<Thread[]>([]), [peer,select]=useState<Peer|null>(null);
+  const [directory,setDirectory]=useState(false),[q,query]=useState(""),[matches,setMatches]=useState<Peer[]>([]);
+  const [attachment,attach]=useState<Attachment|null>(null),[revision,refresh]=useState(0);
+  const [error,err]=useState(""),[ready,setReady]=useState(false);
+  const pendingContact=useRef(contact);
+  useEffect(()=>{
+    let live=true;
+    const load=()=>api<Thread[]>(side,"threads").then(v=>{if(live){setThreads(v);setReady(true);
+      if(side==="vendor"&&pendingContact.current){const found=v.find(t=>t.id===pendingContact.current);
+        pendingContact.current=undefined;if(found)select(found);else err("Conversation unavailable.");}
+    }}).catch(e=>live&&err(e.message));
+    void load(); const id=window.setInterval(load,15000);return()=>{live=false;clearInterval(id);};
+  },[side,revision]);
+  useEffect(()=>{
+    if(!product)return;let live=true;
+    api<Peer & {product:Card}>(side,"resolve",{product}).then(v=>{if(live){select(v);attach({handle:product,card:v.product});}})
+      .catch(e=>live&&err(e.message));return()=>{live=false;};
+  },[product,side]);
+  useEffect(()=>{
+    if(side!=="buyer"||!contact||product)return;
+    let live=true;api<Peer>(side,"contact",{peer:contact}).then(v=>live&&select(v)).catch(e=>live&&err(e.message));
+    return()=>{live=false;};
+  },[side,contact,product]);
+  useEffect(()=>{
+    if(!directory)return;let live=true;setMatches([]);
+    const id=setTimeout(()=>api<Peer[]>(side,"directory",{q}).then(v=>live&&setMatches(v)).catch(e=>live&&err(e.message)),180);
+    return()=>{live=false;clearTimeout(id);};
+  },[side,directory,q]);
+  function open(p:Peer|null){select(p);attach(null);setDirectory(false);err("");}
+  return <section className={side==="vendor" ? "flex h-full min-h-0 flex-col" : "mx-auto max-w-6xl"}>
+    {error && <p role="alert" className="mb-2 bg-red-50 p-3 text-red-800">{error}</p>}
+    <div className={side==="vendor" ? "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-white md:grid-cols-[clamp(220px,28%,380px)_minmax(0,1fr)]" : "grid min-h-[520px] overflow-hidden rounded-lg border border-line bg-white md:grid-cols-[minmax(215px,32%)_1fr]"}>
+      <aside className={(peer&&!directory?"hidden md:block ":"")+"min-w-0 border-r border-line "+(side==="vendor"?"min-h-0 overflow-y-auto":"")}>
+        <header className="sticky top-0 flex min-h-16 items-center justify-between gap-2 border-b border-line bg-white p-4"><strong>{directory?"Find a supplier":tr("Conversations","会话")}</strong>
+          {side==="buyer"&&<button disabled={!ready} aria-label={directory?"Back to conversations":"New message"} title={directory?"Back to conversations":"New message"} className="rounded p-2 hover:bg-panel disabled:opacity-40" onClick={()=>setDirectory(!directory)}>{directory?<X size={20}/>:<MailPlus size={20}/>}</button>}</header>
+        {directory?<><label className="m-3 flex items-center gap-2 rounded border border-line px-2"><Search size={16}/><input autoFocus aria-label="Search suppliers" placeholder="Search suppliers" value={q} onChange={e=>query(e.target.value)} className="min-w-0 w-full py-2"/></label>
+          {matches.map(v=><button className="flex w-full items-center gap-2 border-b border-line p-4 text-left text-sm hover:bg-panel" key={v.id} onClick={()=>open(v)}><Factory size={17}/>{v.name}</button>)}
+          {!matches.length&&<p className="p-4 text-sm text-slate-500">No suppliers found.</p>}</>:
+          <>{threads.map(v=><button className={"block w-full border-b border-line p-4 text-left "+(v.id===peer?.id?"bg-panel":"hover:bg-panel")} key={v.id} onClick={()=>open(v)}>
+            <div className="flex justify-between gap-2 text-sm font-semibold"><span>{v.name}</span>{v.unread>0&&<span className="rounded bg-ink px-2 text-white">{v.unread}</span>}</div>
+            <p className="mt-1 truncate text-sm text-slate-500">{v.preview}</p>
+            {side==="vendor"&&v.sender==="buyer"&&<small className="text-amber-800">{tr("Awaiting reply","待回复")}</small>}
+          </button>)}
+          {ready&&!threads.length&&<p className="p-4 text-sm text-slate-500">{tr("No conversations yet.","暂无会话。")}</p>}</>}
+      </aside>
+      {peer&&!directory?<Conversation key={peer.id} {...{side,peer,attachment,tr}} onRemove={()=>attach(null)} onBack={()=>open(null)} onChange={()=>refresh(v=>v+1)}/>:
+        <div className="hidden flex-col items-center justify-center gap-3 text-slate-500 md:flex"><InboxIcon size={28}/>{tr("Select a conversation","选择一个会话")}</div>}
+    </div>
+    {side==="buyer"&&<button className="mt-3 text-sm underline" onClick={async()=>{try{await api(side,"logout",{},true);location.reload();}catch(e){err((e as Error).message);}}}>Sign out of inbox</button>}
+  </section>;
+}
+function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:Side;peer:Peer;attachment:Attachment|null;onRemove:()=>void;onBack:()=>void;onChange:()=>void;tr:(en:string,zh:string)=>string}) {
+  const [messages,setMessages]=useState<Msg[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false);
+  const [error,err]=useState(""),[more,setMore]=useState(false),[rev,bump]=useState(0);
+  const read=useRef(0), older=useRef(false),end=useRef<HTMLDivElement>(null),last=useRef(0);
+  const change=useRef(onChange);change.current=onChange;
+  useEffect(()=>{
+    let live=true;
+    async function load(){
+      try{
+        const rows=await api<Msg[]>(side,"history",{peer:peer.id}); if(!live)return;
+        setMessages(prev=>[...new Map([...prev,...rows].map(m=>[m.id,m])).values()].sort((a,b)=>a.id-b.id));
+        if(!older.current)setMore(rows.length===50);
+        const latest=rows.at(-1)?.id;
+        if(latest&&latest!==last.current){last.current=latest;requestAnimationFrame(()=>end.current?.scrollIntoView({block:"nearest"}));}
+        if(latest&&latest>read.current&&document.visibilityState==="visible"){
+          await api(side,"read",{peer:peer.id,cursor:latest},true);if(live){read.current=latest;change.current();window.dispatchEvent(new Event("inbox-read"));}
+        }
+      }catch(e){if(live)err((e as Error).message);}
+    }
+    void load();const id=setInterval(load,8000);return()=>{live=false;clearInterval(id);};
+  },[side,peer.id,rev]);
+  async function previous(){try{const rows=await api<Msg[]>(side,"history",{peer:peer.id,cursor:messages[0].id});older.current=true;
+    setMessages(prev=>[...new Map([...rows,...prev].map(m=>[m.id,m])).values()]);setMore(rows.length===50);}catch(e){err((e as Error).message);}}
+  return <article className="flex min-h-0 min-w-0 flex-col">
+    <header className="flex min-h-16 items-center gap-2 border-b border-line px-4"><button className="md:hidden" title="Back" aria-label="Back" onClick={onBack}><ArrowLeft size={20}/></button>
+      <MessageSquare size={18}/><h2 className="font-semibold">{peer.name}</h2></header>
+    <div className={side==="vendor" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "h-[45vh] max-h-[55vh] min-h-56 flex-1 basis-auto overflow-y-auto p-4"}>
+      {more&&<button onClick={previous} className="text-sm underline">{tr("Earlier messages","更早的消息")}</button>}
+      {messages.map(m=><div key={m.id} className={"my-3 flex flex-col "+(m.sender===side?"items-end":"items-start")}>
+        <div className={"max-w-[90%] space-y-2 rounded-lg p-3 "+(m.sender===side?"bg-emerald-50":"bg-panel")}>{m.product&&<ProductCard card={m.product}/>}
+        <p className="whitespace-pre-wrap break-words text-sm">{m.body}</p></div>
+        <time className="mt-1 text-xs text-slate-500" dateTime={m.created_at}>{new Date(m.created_at).toLocaleString()}</time>
+      </div>)}<div ref={end}/></div>
+    <form className="space-y-2 border-t border-line p-4" onSubmit={async e=>{e.preventDefault();if(!draft.trim()||busy)return;setBusy(true);err("");
+      try{await api(side,"send",{peer:peer.id,body:draft.trim(),...(attachment?{product:attachment.handle}:{})},true);
+        setDraft("");onRemove();onChange();bump(v=>v+1);
+      }catch(e){err((e as Error).message);}finally{setBusy(false);}
+    }}>
+      {attachment&&<div className="flex items-center gap-2"><ProductCard card={attachment.card}/><button aria-label="Remove product" type="button" onClick={onRemove}><X size={16}/></button></div>}
+      {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+      <label className="sr-only" htmlFor="message-body">{tr("Message","消息")}</label>
+      <textarea id="message-body" rows={2} maxLength={4000} value={draft} onChange={e=>setDraft(e.target.value)} placeholder={tr("Write a message…","输入消息…")} className="w-full rounded border border-line p-2 text-sm"/>
+      <div className="flex justify-end"><button disabled={busy||!draft.trim()} className="flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm text-white disabled:opacity-40"><Send size={15}/>{tr("Send","发送")}</button></div>
+    </form>
+  </article>;
+}

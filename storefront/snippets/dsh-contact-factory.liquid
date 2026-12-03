@@ -1,0 +1,4 @@
+{% assign factory_id = collection.metafields.custom.portal_vendor_id.value %}
+{% if pages.messages != blank and factory_id != blank %}
+  <a href="{{ pages.messages.url }}?contact={{ factory_id | url_encode }}">Contact this factory</a>
+{% endif %}

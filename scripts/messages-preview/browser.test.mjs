@@ -1,0 +1,73 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+const store="http://127.0.0.1:3411",portal="http://127.0.0.1:3410";
+
+test("storefront header, two product cards, one supplier thread and a private reply", {timeout:150000}, async()=>{
+ const browser=await chromium.launch({channel:"chrome",headless:true});
+ try {
+ const buyer=await browser.newContext(), page=await buyer.newPage();
+ page.on("pageerror",e=>console.error("Local storefront error:",e.message));
+ page.on("requestfailed",r=>{if(r.url().includes("/_next/static/"))console.error("Local asset failed:",new URL(r.url()).pathname);});
+ const inbox=()=>page.frameLocator('iframe[title="My messages"][id]');
+ const txt=String(Date.now());
+ await page.goto(store);
+ await page.getByRole("link",{name:/My messages/}).click();
+ await inbox().getByLabel("Email address").fill("buyer@example.test");
+ await inbox().getByRole("button",{name:"Email me a sign-in link"}).click();
+ await inbox().getByText(/Check your email/).waitFor();
+ await page.goto(store+"/mail");
+ await page.getByRole("link",{name:"Sign in as buyer@example.test"}).click();
+ await inbox().getByRole("button",{name:"New message"}).click();
+ await inbox().getByLabel("Search suppliers").fill("Oak");
+ await inbox().getByRole("button",{name:"Sample Oak Furniture",exact:true}).click();
+ async function send(root,body){
+   await root.getByLabel("Message",{exact:true}).fill(body);
+   await root.getByRole("button",{name:"Send",exact:true}).click();
+   await root.getByText(body,{exact:true}).last().waitFor();
+ }
+ await send(inbox(),"Catalogue enquiry "+txt);
+ for(const [handle,title] of [["oak-table","Oak dining table"],["oak-chair","Oak dining chair"]]){
+   await page.goto(store+"/products/"+handle);
+   await page.getByRole("link",{name:"Ask about this product"}).click();
+   await inbox().getByRole("heading",{name:"Sample Oak Furniture"}).waitFor();
+   await inbox().getByRole("link",{name:title}).first().waitFor();
+   await send(inbox(),title+" enquiry "+txt);
+ }
+ const buyerSummary=await buyer.request.get(portal+"/api/messages/buyer?task=threads");
+ assert.equal((await buyerSummary.json()).length,1);
+ async function supplier(email){
+   const ctx=await browser.newContext();const r=await ctx.request.post(portal+"/api/auth/login",{data:{email,password:"preview-only"}});
+   assert.equal(r.status(),200);return ctx;
+ }
+ const vendor=await supplier("vendor@example.test");const back=await vendor.newPage();
+ await back.goto(portal+"/vendor/messages");
+ await back.getByRole("button",{name:/Buyer 00000000/}).click();
+ await back.getByRole("link",{name:"Oak dining chair"}).first().waitFor();
+ await back.getByRole("link",{name:"Oak dining table"}).first().waitFor();
+ for(const viewport of [{width:1722,height:1294},{width:390,height:844}]){
+   await back.setViewportSize(viewport);
+   const bounds=await back.locator("main article").evaluate(el=>{
+     const r=el.getBoundingClientRect(),list=el.previousElementSibling.getBoundingClientRect(),top=document.querySelector("header").getBoundingClientRect();
+     return {left: innerWidth>=768?list.left:r.left,right:r.right,top:r.top,headerBottom:top.bottom,bottom:r.bottom,
+       composer:el.querySelector("form").getBoundingClientRect().bottom,sidebar:document.querySelector("aside").getBoundingClientRect().right};
+   });
+   assert.ok(Math.abs(bounds.left-bounds.sidebar)<2 && Math.abs(bounds.top-bounds.headerBottom)<2);
+   assert.ok(Math.abs(bounds.right-viewport.width)<2 && Math.abs(bounds.bottom-viewport.height)<2 && Math.abs(bounds.composer-viewport.height)<2);
+ }
+ await send(back,"Yes, we can supply both. "+txt);
+ const other=await supplier("vendor2@example.test");
+ assert.deepEqual(await (await other.request.get(portal+"/api/messages/vendor?task=threads")).json(),[]);
+ const peer=(await (await vendor.request.get(portal+"/api/messages/vendor?task=threads")).json())[0].id;
+ assert.equal((await other.request.post(portal+"/api/messages/vendor",{headers:{Origin:portal},data:{task:"send",peer,body:"Not my buyer"}})).status(),403);
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(store); await page.getByRole("link",{name:/My messages/}).click();
+ await inbox().getByRole("button",{name:/Sample Oak Furniture/}).click();
+ await inbox().getByText("Yes, we can supply both. "+txt,{exact:true}).last().waitFor();
+ const contact=(await buyerSummary.json())[0].id;
+ await page.goto(store+"/pages/messages?contact="+contact);
+ await inbox().getByRole("heading",{name:"Sample Oak Furniture"}).waitFor();
+ await inbox().getByText("Yes, we can supply both. "+txt,{exact:true}).last().waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ } finally {await browser.close();}
+});
