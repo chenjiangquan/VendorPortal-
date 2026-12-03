@@ -11,7 +11,7 @@ function inboxNotice(inbox: URL, audience: "vendor" | "support" | "buyer") {
   const action = buyer ? "View brand reply" : "Reply to buyer";
   const alternative = buyer ? "You can also open My messages from the Direct Source Home storefront."
     : "You can also sign in to the Vendor Portal and choose Messages from the sidebar.";
-  // URL is built from the configured portal origin and URLSearchParams, not message content.
+  // URL is built from the configured origin and URLSearchParams, not message content.
   const href = inbox.href.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${heading}</title></head>
 <body style="margin:0;background:#f3f5f3;color:#182d29;font-family:Arial,Helvetica,sans-serif">
@@ -45,9 +45,9 @@ export async function vendorEnquiryEmail(db:SupabaseClient, contact:string, peer
     ...inboxNotice(inbox,support?"support":"vendor")};
 }
 
-export function brandReplyEmail(email:string, brand:string, origin:string, now=new Date()) {
+export function brandReplyEmail(email:string, brand:string, storefront:string, now=new Date()) {
   const recipient=createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
-  const inbox=new URL("/messages",origin);
+  const inbox=new URL("/?view=dsh-messages",storefront);
   inbox.searchParams.set("contact",brand);
   // The payload must stay identical for all replies sharing a Resend idempotency key.
   return {

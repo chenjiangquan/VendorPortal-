@@ -5,15 +5,15 @@ import { brandReplyEmail, vendorEnquiryEmail } from "../../lib/inbox-email.ts";
 import { database,ids } from "./db.mjs";
 
 test("buyer reply notifications share one stable email per brand, recipient and UTC day",()=>{
-  const build=(email,brand,date)=>brandReplyEmail(email,brand,"https://portal.example",new Date(date));
+  const build=(email,brand,date)=>brandReplyEmail(email,brand,"https://shop.example",new Date(date));
   const a=build("buyer@example.test","brand-a","2026-12-03T00:00Z");
   assert.deepEqual(a,build("buyer@example.test","brand-a","2026-12-03T23:59Z"));
   assert.notEqual(a.key,build("buyer@example.test","brand-a","2026-12-04T00:00Z").key);
   assert.notEqual(a.key,build("other@example.test","brand-a","2026-12-03T12:00Z").key);
   assert.notEqual(a.key,build("buyer@example.test","brand-b","2026-12-03T12:00Z").key);
   assert.ok(!a.key.includes("buyer@example.test"));
-  assert.ok(a.text.includes("https://portal.example/messages?contact=brand-a"));
-  assert.ok(a.html.includes('href="https://portal.example/messages?contact=brand-a"'));
+  assert.ok(a.text.includes("https://shop.example/?view=dsh-messages&contact=brand-a"));
+  assert.ok(a.html.includes('href="https://shop.example/?view=dsh-messages&amp;contact=brand-a"'));
   assert.ok(a.html.includes("View brand reply"));
 });
 

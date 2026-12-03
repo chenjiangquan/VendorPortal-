@@ -25,7 +25,7 @@ export async function publicProduct(handle: string) {
 export async function notifyRecipient(email: string, incomingSide: string, id: number, contact:string, peer:string, support=false) {
   const key = process.env.MESSAGE_RESEND_API_KEY, from = process.env.MESSAGE_EMAIL_FROM;
   if (!email || !key || !from) return;
-  const mail=incomingSide!=="buyer" ? brandReplyEmail(email,contact,portalOrigin())
+  const mail=incomingSide!=="buyer" ? brandReplyEmail(email,contact,storefrontOrigin())
     : await vendorEnquiryEmail(createAdminClient(),contact,peer,id,portalOrigin(),support);
   if(!mail)return;
   const response = await fetch("https://api.resend.com/emails", {
