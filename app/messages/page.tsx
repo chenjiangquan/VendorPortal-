@@ -9,7 +9,7 @@ export default async function BuyerInbox({searchParams}:{searchParams:Promise<{p
   const handle=product && handlePattern.test(product) ? product : undefined;
   const single=view==="brand";
   const replyNotice=single&&process.env.MESSAGE_RESEND_API_KEY&&process.env.MESSAGE_EMAIL_FROM
-    ? "We’ll email you when this brand replies, at most once a day for this conversation." : undefined;
+    ? "We’ll email you when you get a reply, at most once a day for this conversation." : undefined;
   if(single&&!handle)notFound();
   const {data:{user}}=await (await buyerSession()).auth.getUser();
   return <main className={single?"flex h-dvh min-h-0 flex-col bg-white":"mx-auto max-w-6xl px-4 py-6"}>

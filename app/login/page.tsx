@@ -37,8 +37,9 @@ function LoginForm() {
       return;
     }
     toast.success("Signed in.");
-    const contact=search.get("inbox");
-    router.push(contact && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(contact) ? "/vendor/messages?contact="+contact : "/dashboard");
+    const support=search.get("supportInbox");
+    const contact=support||search.get("inbox");
+    router.push(contact && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(contact) ? (support?"/admin":"/vendor")+"/messages?contact="+contact : "/dashboard");
     router.refresh();
   }
 

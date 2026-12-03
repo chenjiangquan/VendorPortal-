@@ -29,3 +29,60 @@ test("real inbox migration: pairing, snapshots, unread cursors, isolation and gr
  await assert.rejects(db.query("select * from public.inbox_messages"),{code:"42501"});
  }finally{await db.close();}
 });
+
+test("unmatched enquiries reach only the assigned admin, with a separate thread and read cursors",async()=>{
+  const {db,rpc}=await database();
+  let contact;
+  const buyer=(task,extra={})=>rpc({actor:ids.buyer,side:"buyer",task,peer:contact,...extra});
+  const admin=(task,extra={})=>rpc({actor:ids.admin,side:"admin",task,peer:contact,...extra});
+  const card={gid:"gid://shopify/Product/99",seller:"Unregistered company",title:"Chair"};
+  try{
+    const brand=await buyer("resolve",{peer:null,card});
+    contact=brand.id;
+    assert.equal(brand.name,card.seller);
+    assert.notEqual(contact,ids.admin);
+    assert.equal((await buyer("resolve",{peer:null,card:{...card,gid:"another",seller:" Unregistered Company "}})).id,contact);
+    assert.deepEqual(await admin("threads"),[]);
+    assert.deepEqual(await buyer("history"),[]);
+    await assert.rejects(buyer("send",{actor:ids.buyer2,note:"Not my thread"}),{code:"22023"});
+    const first=await buyer("send",{card,note:"Who makes this chair?"});
+    assert.equal(first.recipient,"admin@example.test");
+    await buyer("send",{peer:ids.factory,note:"Separate vendor conversation"});
+    assert.equal((await admin("threads")).length,1);
+    assert.equal((await admin("history"))[0].product.title,"Chair");
+    assert.equal(await admin("unread"),1);
+    await admin("read",{cursor_id:first.id});
+    assert.equal(await admin("unread"),0);
+    const reply=await admin("send",{note:"We will check."});
+    assert.equal(reply.contact,contact);
+    assert.equal(reply.recipient,"buyer@example.test");
+    assert.equal((await buyer("contact")).name,card.seller);
+    assert.equal((await buyer("history")).at(-1).sender,"vendor");
+    assert.equal(await buyer("unread"),1);
+    assert.equal((await buyer("threads")).length,2);
+    assert.equal((await rpc({actor:ids.vendor,side:"vendor",task:"history",peer:ids.buyer})).length,1);
+    await assert.rejects(admin("history",{actor:ids.admin2}),{code:"42501"});
+    await assert.rejects(admin("threads",{actor:ids.vendor}),{code:"42501"});
+    await assert.rejects(admin("send",{peer:ids.buyer2,note:"No such request"}),{code:"42501"});
+    await assert.rejects(buyer("send",{card:{...card,seller:"Sample Oak Furniture"},note:"Wrong recipient"}),{code:"22023"});
+    const second=await buyer("resolve",{peer:null,card:{...card,seller:"Other Studio"}});
+    assert.notEqual(second.id,contact);
+    await buyer("send",{peer:second.id,note:"Different brand"});
+    await admin("send",{peer:second.id,note:"Different reply"});
+    assert.equal((await buyer("history")).length,2);
+    assert.equal((await buyer("history",{peer:second.id})).length,2);
+    assert.equal((await admin("threads")).length,2);
+    const noName=await buyer("resolve",{peer:null,card:{...card,seller:""}});
+    assert.equal(noName.name,"Chair");
+    assert.notEqual(noName.id,(await buyer("resolve",{peer:null,card:{...card,seller:"",gid:"another"}})).id);
+    await db.query("update public.vendors set shopify_vendor_name='Shared'");
+    assert.equal((await buyer("resolve",{peer:null,card:{...card,seller:"Shared"}})).name,"Shared");
+    await db.query("insert into public.vendor_products values ($1,$2)",[card.gid,ids.factory2]);
+    assert.equal((await buyer("resolve",{peer:null,card:{...card,seller:"Shared"}})).id,ids.factory2);
+    await db.query("update public.vendors set status='suspended' where id=$1",[ids.factory2]);
+    assert.equal((await buyer("resolve",{peer:null,card})).id,contact);
+    await db.query("delete from public.app_settings");
+    await assert.rejects(buyer("resolve",{peer:null,card}),{code:"P0002"});
+    await assert.rejects(admin("threads"),{code:"42501"});
+  }finally{await db.close();}
+});

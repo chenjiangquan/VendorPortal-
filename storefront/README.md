@@ -18,6 +18,8 @@ Stopping the preview clears its data. Only the synthetic accounts below work.
   http://127.0.0.1:3411/mail in the **same browser**, then follow the local verification link.
 - Supplier: open http://127.0.0.1:3410/login, use `vendor@example.test` and password
   `preview-only`, then go to **Messages**. Use `vendor2@example.test` for the unrelated factory.
+- Support administrator: send from http://127.0.0.1:3411/products/unmapped-chair and use
+  `admin@example.test` / `preview-only` in a separate browser session at http://127.0.0.1:3410/admin/messages.
 - Choose **New message** (envelope with a plus), search for **Sample Oak Furniture**, send
   a general enquiry, then try the two product links on the test shop home page.
 - Run `npm run messages:test` for database permissions, pairing, read cursors and isolation.
@@ -48,7 +50,22 @@ Stopping the preview clears its data. Only the synthetic accounts below work.
    If using another portal domain, change the portal origin in the Liquid files too.
 4. Ensure each public listing maps to one active portal vendor: the portal product's Shopify GID
    takes precedence; otherwise the storefront seller string must match one active
-   `shopify_vendor_name` (or company name when unset). Unavailable or ambiguous matches do not send.
+   `shopify_vendor_name` (or company name when unset). To receive enquiries for unmatched listings,
+   apply `supabase/migrations/013_admin_support_inbox.sql` after 012 and bind the verified support
+   administrator in the SQL Editor (substitute the intended account email below). Verify the
+   returned ID. No row means there was no matching confirmed admin or the setting already exists;
+   inspect it before changing an existing assignment.
+   ```sql
+   insert into public.app_settings (key,value)
+   select 'message_support_admin_id',to_jsonb(p.id::text)
+   from public.profiles p join auth.users u on u.id=p.id
+   where p.role='admin' and u.email_confirmed_at is not null and lower(u.email)=lower('<admin email>')
+   on conflict (key) do nothing returning value;
+   ```
+   Only that admin receives unmatched or ambiguous product enquiries at `/admin/messages`.
+   The buyer sees the Shopify seller name, not a routing notice. Each buyer and seller
+   has a separate conversation; a listing without a seller uses its title and product ID.
+   A missing product or a failed Shopify lookup never creates a support thread.
 5. Optional reply alerts: set server-only `MESSAGE_RESEND_API_KEY` and `MESSAGE_EMAIL_FROM`
    to a verified sender. Emails contain an authenticated inbox link, not message text or a
    login credential. Buyer reply alerts reuse a Resend idempotency key for the same brand and

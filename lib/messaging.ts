@@ -15,18 +15,18 @@ export async function publicProduct(handle: string) {
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("Product lookup failed");
   const p = await response.json();
-  if (p.handle !== handle || !p.title || !p.vendor || !Number.isSafeInteger(p.id)) return null;
+  if (p.handle !== handle || !p.title || !Number.isSafeInteger(p.id)) return null;
   const image = p.featured_image ? new URL(p.featured_image, origin) : null;
   return { title: String(p.title), url, image: image && (image.origin === origin ||
     (image.protocol === "https:" && image.hostname === "cdn.shopify.com")) ? image.href : null,
-    seller: String(p.vendor), gid: "gid://shopify/Product/" + p.id };
+    seller: typeof p.vendor==="string"?p.vendor:"", gid: "gid://shopify/Product/" + p.id };
 }
 
-export async function notifyRecipient(email: string, incomingSide: string, id: number, contact:string, peer:string) {
+export async function notifyRecipient(email: string, incomingSide: string, id: number, contact:string, peer:string, support=false) {
   const key = process.env.MESSAGE_RESEND_API_KEY, from = process.env.MESSAGE_EMAIL_FROM;
   if (!email || !key || !from) return;
-  const mail=incomingSide==="vendor" ? brandReplyEmail(email,contact,portalOrigin())
-    : await vendorEnquiryEmail(createAdminClient(),contact,peer,id,portalOrigin());
+  const mail=incomingSide!=="buyer" ? brandReplyEmail(email,contact,portalOrigin())
+    : await vendorEnquiryEmail(createAdminClient(),contact,peer,id,portalOrigin(),support);
   if(!mail)return;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json",

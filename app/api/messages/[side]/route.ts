@@ -11,7 +11,7 @@ const input = z.object({ task: z.enum(["threads","unread","directory","contact",
 const reply = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }) {
   const { side } = await ctx.params;
-  if (side !== "vendor" && side !== "buyer") return reply({ error: "Not found." }, 404);
+  if (side !== "vendor" && side !== "buyer" && side !== "admin") return reply({ error: "Not found." }, 404);
   const post = req.method === "POST";
   if (post && (req.headers.get("origin") !== portalOrigin() || !req.headers.get("content-type")?.includes("application/json")))
     return reply({ error: "Invalid request origin." }, 403);
@@ -47,7 +47,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }
       console.warn("Inbox request failed", { task, code: error.code }); return reply({error:message},status);
     }
     if (task === "send" && peer) {
-      after(async () => { try { await notifyRecipient(data.recipient,side,data.id,data.contact,peer); } catch { console.warn("Inbox notification failed", { id: data.id }); } });
+      after(async () => { try { await notifyRecipient(data.recipient,side,data.id,data.contact,peer,data.support===true); } catch { console.warn("Inbox notification failed", { id: data.id }); } });
       return reply({id:data.id},201);
     }
     return task==="unread" ? badge(Number(data)) : reply(data);

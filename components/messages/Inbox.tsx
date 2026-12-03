@@ -8,7 +8,7 @@ type Thread = Peer & {preview:string; unread:number; sender:string};
 type Card = {title:string; image:string|null; url:string};
 type Msg = {id:number; sender:string; body:string; product:Card|null; created_at:string};
 type Attachment = {handle:string; card:Card};
-type Side = "vendor"|"buyer";
+type Side = "vendor"|"buyer"|"admin";
 async function api<T>(side:Side, task:string, args:Record<string,string|number>={}, post=false):Promise<T> {
   const params = {task,...args};
   const url = "/api/messages/"+side+(post ? "" : "?"+new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)])));
@@ -39,7 +39,7 @@ export function BuyerAccess({product,contact,expired,single,replyNotice}:{produc
   </form>;
 }
 export function Inbox({side,product,contact,single=false}:{side:Side;product?:string;contact?:string;single?:boolean}) {
-  const {language}=useI18n(); const tr=(en:string,zh:string)=>side==="vendor"&&language==="zh"?zh:en;
+  const {language}=useI18n(); const tr=(en:string,zh:string)=>side!=="buyer"&&language==="zh"?zh:en;
   const [threads,setThreads]=useState<Thread[]>([]), [peer,select]=useState<Peer|null>(null);
   const [directory,setDirectory]=useState(false),[q,query]=useState(""),[matches,setMatches]=useState<Peer[]>([]);
   const [attachment,attach]=useState<Attachment|null>(null),[revision,refresh]=useState(0);
@@ -49,7 +49,7 @@ export function Inbox({side,product,contact,single=false}:{side:Side;product?:st
     if(single)return;
     let live=true;
     const load=()=>api<Thread[]>(side,"threads").then(v=>{if(live){setThreads(v);setReady(true);
-      if(side==="vendor"&&pendingContact.current){const found=v.find(t=>t.id===pendingContact.current);
+      if(side!=="buyer"&&pendingContact.current){const found=v.find(t=>t.id===pendingContact.current);
         pendingContact.current=undefined;if(found)select(found);else err("Conversation unavailable.");}
     }}).catch(e=>live&&err(e.message));
     void load(); const id=window.setInterval(load,15000);return()=>{live=false;clearInterval(id);};
@@ -75,10 +75,10 @@ export function Inbox({side,product,contact,single=false}:{side:Side;product?:st
     if(!peer)return <p role="status" className="p-4 text-sm text-slate-600">Opening conversation…</p>;
     return <Conversation key={peer.id} {...{side,peer,attachment,tr}} onRemove={()=>attach(null)}/>;
   }
-  return <section className={side==="vendor" ? "flex h-full min-h-0 flex-col" : "mx-auto max-w-6xl"}>
+  return <section className={side!=="buyer" ? "flex h-full min-h-0 flex-col" : "mx-auto max-w-6xl"}>
     {error && <p role="alert" className="mb-2 bg-red-50 p-3 text-red-800">{error}</p>}
-    <div className={side==="vendor" ? "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-white md:grid-cols-[clamp(220px,28%,380px)_minmax(0,1fr)]" : "grid min-h-[520px] overflow-hidden rounded-lg border border-line bg-white md:grid-cols-[minmax(215px,32%)_1fr]"}>
-      <aside className={(peer&&!directory?"hidden md:block ":"")+"min-w-0 border-r border-line "+(side==="vendor"?"min-h-0 overflow-y-auto":"")}>
+    <div className={side!=="buyer" ? "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-white md:grid-cols-[clamp(220px,28%,380px)_minmax(0,1fr)]" : "grid min-h-[520px] overflow-hidden rounded-lg border border-line bg-white md:grid-cols-[minmax(215px,32%)_1fr]"}>
+      <aside className={(peer&&!directory?"hidden md:block ":"")+"min-w-0 border-r border-line "+(side!=="buyer"?"min-h-0 overflow-y-auto":"")}>
         <header className="sticky top-0 flex min-h-16 items-center justify-between gap-2 border-b border-line bg-white p-4"><strong>{directory?"Find a supplier":tr("Conversations","会话")}</strong>
           {side==="buyer"&&<button disabled={!ready} aria-label={directory?"Back to conversations":"New message"} title={directory?"Back to conversations":"New message"} className="rounded p-2 hover:bg-panel disabled:opacity-40" onClick={()=>setDirectory(!directory)}>{directory?<X size={20}/>:<MailPlus size={20}/>}</button>}</header>
         {directory?<><label className="m-3 flex items-center gap-2 rounded border border-line px-2"><Search size={16}/><input autoFocus aria-label="Search suppliers" placeholder="Search suppliers" value={q} onChange={e=>query(e.target.value)} className="min-w-0 w-full py-2"/></label>
@@ -87,7 +87,7 @@ export function Inbox({side,product,contact,single=false}:{side:Side;product?:st
           <>{threads.map(v=><button className={"block w-full border-b border-line p-4 text-left "+(v.id===peer?.id?"bg-panel":"hover:bg-panel")} key={v.id} onClick={()=>open(v)}>
             <div className="flex justify-between gap-2 text-sm font-semibold"><span>{v.name}</span>{v.unread>0&&<span className="rounded bg-[#b91c1c] px-2 text-white">{v.unread}</span>}</div>
             <p className="mt-1 truncate text-sm text-slate-500">{v.preview}</p>
-            {side==="vendor"&&v.sender==="buyer"&&<small className="text-amber-800">{tr("Awaiting reply","待回复")}</small>}
+            {side!=="buyer"&&v.sender==="buyer"&&<small className="text-amber-800">{tr("Awaiting reply","待回复")}</small>}
           </button>)}
           {ready&&!threads.length&&<p className="p-4 text-sm text-slate-500">{tr("No conversations yet.","暂无会话。")}</p>}</>}
       </aside>
@@ -123,7 +123,7 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
   return <article className="flex min-h-0 min-w-0 flex-1 flex-col">
     <header className="flex min-h-16 items-center gap-2 border-b border-line px-4">{onBack&&<button className="md:hidden" title="Back" aria-label="Back" onClick={onBack}><ArrowLeft size={20}/></button>}
       <MessageSquare size={18}/><h2 className="font-semibold">{peer.name}</h2></header>
-    <div className={side==="vendor"||!onBack ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "h-[45vh] max-h-[55vh] min-h-56 flex-1 basis-auto overflow-y-auto p-4"}>
+    <div className={side!=="buyer"||!onBack ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "h-[45vh] max-h-[55vh] min-h-56 flex-1 basis-auto overflow-y-auto p-4"}>
       {more&&<button onClick={previous} className="text-sm underline">{tr("Earlier messages","更早的消息")}</button>}
       {messages.map(m=><div key={m.id} className={"my-3 flex flex-col "+(m.sender===side?"items-end":"items-start")}>
         <div className={"max-w-[90%] space-y-2 rounded-lg p-3 "+(m.sender===side?"bg-emerald-50":"bg-panel")}>{m.product&&<ProductCard card={m.product}/>}

@@ -7,8 +7,8 @@ import {database,ids} from "./db.mjs";
 const store="http://127.0.0.1:3411",portal="http://127.0.0.1:3410";
 const {rpc,db}=await database();
 const sessions=new Map(), codes=new Map(), letters=new Map();
-const directory={"oak-table":[101,"Oak dining table"],"oak-chair":[102,"Oak dining chair"]};
-const accounts=Object.fromEntries(["buyer","buyer2","vendor","vendor2"].map(n=>[n+"@example.test",{id:ids[n],email:n+"@example.test",aud:"authenticated",role:"authenticated",email_confirmed_at:new Date().toISOString(),app_metadata:{provider:"email"},user_metadata:{},identities:[]}]));
+const directory={"oak-table":[101,"Oak dining table"],"oak-chair":[102,"Oak dining chair"],"unmapped-chair":[103,"Unmapped chair","Unlisted Studio"]};
+const accounts=Object.fromEntries(["buyer","buyer2","vendor","vendor2","admin","admin2"].map(n=>[n+"@example.test",{id:ids[n],email:n+"@example.test",aud:"authenticated",role:"authenticated",email_confirmed_at:new Date().toISOString(),app_metadata:{provider:"email"},user_metadata:{},identities:[]}]));
 function token(user){
  const enc=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
  const access_token=enc({alg:"HS256",typ:"JWT"})+"."+enc({sub:user.id,exp:Math.floor(Date.now()/1000)+3600})+"."+Buffer.from(randomUUID()).toString("base64url");
@@ -39,14 +39,15 @@ const srv=http.createServer(async(req,res)=>{
      if(!item||createHash("sha256").update(b.code_verifier).digest("base64url")!==item.challenge)return send(400,{msg:"Invalid link"});
      codes.delete(b.auth_code);return send(200,token(accounts[item.email]));
    }
-   if(!accounts[b.email]?.email.startsWith("vendor")||b.password!=="preview-only")return send(400,{msg:"Invalid login credentials"});
+   if(!/^(vendor|admin)/.test(accounts[b.email]?.email??"")||b.password!=="preview-only")return send(400,{msg:"Invalid login credentials"});
    return send(200,token(accounts[b.email]));
  }
  if(path==="/auth/v1/user")return user?send(200,user):send(401,{msg:"Not logged in"});
  if(path==="/auth/v1/logout"){sessions.delete(bearer);return send(200,{});}
  if(path.startsWith("/rest/v1/")){
    if(!user)return send(403,{});
-   if(path.endsWith("/profiles"))return send(200,{id:user.id,role:"vendor",email:user.email});
+   if(path.endsWith("/profiles"))return send(200,{id:user.id,role:user.email.startsWith("admin")?"admin":"vendor",email:user.email});
+   if(path.endsWith("/app_settings")&&user.email.startsWith("admin")&&u.searchParams.get("key")==="eq.message_support_admin_id")return send(200,[{value:ids.admin}]);
    if(path.endsWith("/vendors"))return send(200,{id:user.id===ids.vendor?ids.factory:ids.factory2,user_id:user.id,status:"active",company_name:"Preview supplier"});
    return send(200,[]);
  }
@@ -55,8 +56,9 @@ const srv=http.createServer(async(req,res)=>{
  if(path==="/pages/messages")return tpl(liquid("sections/dsh-buyer-inbox.liquid"));
  const handle=path.split("/").pop().replace(/\.js$/,""),product=Object.hasOwn(directory,handle)&&directory[handle];
  if(path.startsWith("/products/")&&product){
-   if(path.endsWith(".js"))return send(200,{id:product[0],handle,title:product[1],vendor:"Sample Oak Furniture",featured_image:null});
-   return tpl("<h1>"+product[1]+"</h1><p>Sample Oak Furniture</p>"+liquid("snippets/dsh-product-enquiry.liquid").replace("{{ product.handle | url_encode }}",handle));
+   const vendor=product[2]??"Sample Oak Furniture";
+   if(path.endsWith(".js"))return send(200,{id:product[0],handle,title:product[1],vendor,featured_image:null});
+   return tpl("<h1>"+product[1]+"</h1><p>"+vendor+"</p>"+liquid("snippets/dsh-product-enquiry.liquid").replace("{{ product.handle | url_encode }}",handle));
  }
  if(path!=="/")return send(404,{});
  return tpl('<h1>Messaging test shop</h1><p><a href="/products/oak-table">Oak dining table</a> · <a href="/products/oak-chair">Oak dining chair</a></p><p>Buyer: buyer@example.test · <a href="/mail">Local test mailbox</a></p><p><a href="'+portal+'/vendor/messages">Supplier inbox</a> · vendor@example.test / preview-only</p>');

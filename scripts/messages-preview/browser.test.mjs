@@ -117,5 +117,27 @@ test("email sign-in from the product returns to the same brand dialog", {timeout
    await page.getByRole("button",{name:"Close conversation"}).click();
    await page.waitForURL(store+"/products/oak-table");
    await page.locator("dialog iframe").waitFor({state:"detached"});
+   await page.goto(store+"/products/unmapped-chair");
+   await page.getByRole("link",{name:"Message brand"}).click();
+   await frame.getByRole("heading",{name:"Unlisted Studio"}).waitFor();
+   assert.equal(await frame.getByText(/support team|couldn’t be matched/i).count(),0);
+   const question="Unmatched product enquiry "+Date.now(),reply="Support reply "+Date.now();
+   await frame.getByLabel("Message",{exact:true}).fill(question);
+   await frame.getByLabel("Message",{exact:true}).press("Enter");
+   await frame.getByText(question,{exact:true}).waitFor();
+   const admin=await browser.newPage();
+   assert.equal((await admin.request.post(portal+"/api/auth/login",{data:{email:"admin@example.test",password:"preview-only"}})).status(),200);
+   await admin.goto(portal+"/admin/messages");
+   await admin.locator('nav a[href="/admin/messages"]').waitFor();
+   await admin.getByRole("button",{name:new RegExp(question)}).click();
+   await admin.getByRole("link",{name:"Unmapped chair"}).first().waitFor();
+   await admin.getByLabel("Message",{exact:true}).fill(reply);
+   await admin.getByLabel("Message",{exact:true}).press("Enter");
+   await frame.getByText(reply,{exact:true}).waitFor();
+   await page.goto(store+"/pages/messages");
+   const inbox=page.frameLocator('iframe[title="My messages"][id]');
+   await inbox.getByRole("button",{name:/Unlisted Studio/}).click();
+   await inbox.getByRole("heading",{name:"Unlisted Studio"}).waitFor();
+   await inbox.getByRole("article").getByText(reply,{exact:true}).waitFor();
  }finally{await browser.close();}
 });

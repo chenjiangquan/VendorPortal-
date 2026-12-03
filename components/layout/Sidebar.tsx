@@ -14,6 +14,7 @@ const adminItems = [
   { href: "/admin/products/edit-requests", labelKey: "nav.editRequests", icon: Package },
   { href: "/admin/products/delete-requests", labelKey: "nav.deleteRequests", icon: Package },
   { href: "/admin/orders", labelKey: "nav.orders", icon: Boxes },
+  { href: "/admin/messages", labelKey: "nav.messages", icon: Mail },
   { href: "/admin/tracking", labelKey: "nav.tracking", icon: Truck },
   { href: "/admin/settings", labelKey: "nav.settings", icon: Settings },
   { href: "/admin/change-password", labelKey: "nav.changePassword", icon: KeyRound }
@@ -35,27 +36,28 @@ const vendorItems = [
   { href: "/vendor/change-password", labelKey: "nav.changePassword", icon: KeyRound }
 ];
 
-export function Sidebar({ role }: { role: "admin" | "vendor" }) {
+export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"; supportInbox?:boolean }) {
   const pathname = usePathname();
   const { language, setLanguage, t } = useI18n();
-  const items = role === "admin" ? adminItems : vendorItems;
+  const items = role === "admin" ? adminItems.filter(item=>item.href!=="/admin/messages"||supportInbox) : vendorItems;
+  const inboxPath=`/${role}/messages`;
   const [counts, setCounts] = useState<SidebarCounts>({ newProducts: 0, editRequests: 0, deleteRequests: 0 });
   const [unread, setUnread] = useState(0);
 
   useEffect(() => {
-    if (role !== "vendor") return;
+    if (role !== "vendor"&&!supportInbox) return;
     let live = true;
     const update = async () => {
       if (document.hidden) return;
       try {
-        const response = await fetch("/api/messages/vendor?task=unread", {cache:"no-store"});
+        const response = await fetch(`/api/messages/${role}?task=unread`, {cache:"no-store"});
         if (response.ok) { const n = await response.json(); if (live) setUnread(Number(n) || 0); }
       } catch { /* Keep navigation available offline. */ }
     };
     void update(); const timer = setInterval(update, 60000);
     window.addEventListener("inbox-read", update);
     return () => {live=false;clearInterval(timer);window.removeEventListener("inbox-read", update);};
-  }, [role]);
+  }, [role,supportInbox]);
 
   useEffect(() => {
     if (role !== "admin") return;
@@ -96,7 +98,7 @@ export function Sidebar({ role }: { role: "admin" | "vendor" }) {
           const Icon = item.icon;
           const exactOnly = item.href === `/${role}` || item.href === "/admin/products";
           const active = pathname === item.href || (!exactOnly && pathname.startsWith(`${item.href}/`));
-          const count = item.href === "/vendor/messages" ? unread : getAdminMenuCount(item.href, counts);
+          const count = item.href === inboxPath ? unread : getAdminMenuCount(item.href, counts);
           return (
             <Link
               key={item.href}
@@ -107,7 +109,7 @@ export function Sidebar({ role }: { role: "admin" | "vendor" }) {
               <Icon className="h-4 w-4" />
               <span>{t(item.labelKey as any)}</span>
               {count > 0 && (
-                <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-semibold", item.href === "/vendor/messages" ? "bg-[#b91c1c] text-white" : active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700")}>
+                <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-semibold", item.href === inboxPath ? "bg-[#b91c1c] text-white" : active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700")}>
                   {count > 99 ? "99+" : count}
                 </span>
               )}

@@ -27,8 +27,8 @@ test("vendor alerts only for the first unread enquiry per buyer and factory",asy
       assert.equal(q.get("inbox_messages.limit"),"1");
       const {rows}=await db.query(`select vendor_read,
         (select max(m.id) from public.inbox_messages m where m.thread_id=t.id and m.sender='buyer' and m.id<$3) as previous
-        from public.inbox_threads t where buyer_id=$1 and vendor_id=$2`,
-        [q.get("buyer_id").slice(3),q.get("vendor_id").slice(3),q.get("inbox_messages.id").slice(3)]);
+        from public.inbox_threads t where (buyer_id=$1 and vendor_id=$2) or id=$4`,
+        [q.get("buyer_id")?.slice(3)??null,q.get("vendor_id")?.slice(3)??null,q.get("inbox_messages.id").slice(3),q.get("id")?.slice(3)??null]);
       const {vendor_read,previous}=rows[0];
       return Response.json({vendor_read,inbox_messages:previous?[{id:previous}]:[]});
     }}});
@@ -48,5 +48,9 @@ test("vendor alerts only for the first unread enquiry per buyer and factory",asy
     const third=await send();assert.equal(await mail(third),null);
     await read(third.id);
     assert.notEqual((await mail(await send())).key,alert.key);
+    const {id:contact}=await rpc({actor:ids.buyer,side:"buyer",task:"resolve",card:{gid:"listing",title:"Desk",seller:"Another studio"}});
+    const supportAlert=m=>vendorEnquiryEmail(client,m.contact,contact,m.id,"https://portal.example",m.support);
+    assert.ok((await supportAlert(await send(ids.buyer,contact))).text.endsWith("/admin/messages?contact="+contact));
+    assert.equal(await supportAlert(await send(ids.buyer,contact)),null);
   }finally{await db.close();}
 });
