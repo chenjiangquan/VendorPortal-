@@ -13,6 +13,8 @@ test("buyer reply notifications share one stable email per brand, recipient and 
   assert.notEqual(a.key,build("buyer@example.test","brand-b","2026-12-03T12:00Z").key);
   assert.ok(!a.key.includes("buyer@example.test"));
   assert.ok(a.text.includes("https://portal.example/messages?contact=brand-a"));
+  assert.ok(a.html.includes('href="https://portal.example/messages?contact=brand-a"'));
+  assert.ok(a.html.includes("View brand reply"));
 });
 
 test("vendor alerts only for the first unread enquiry per buyer and factory",async()=>{
@@ -40,6 +42,8 @@ test("vendor alerts only for the first unread enquiry per buyer and factory",asy
     assert.equal(await mail(second),null); // Background jobs need not finish in send order.
     const alert=await mail(first);
     assert.ok(alert.text.endsWith("/vendor/messages?contact="+ids.buyer));
+    assert.ok(alert.html.includes('href="https://portal.example/vendor/messages?contact='+ids.buyer+'"'));
+    assert.ok(!alert.html.includes("/admin/"));
     assert.equal((await mail(first)).key,alert.key);
     assert.ok(await mail(await send(ids.buyer2)));
     assert.ok(await mail(await send(ids.buyer,ids.factory2),ids.factory2));
@@ -50,7 +54,9 @@ test("vendor alerts only for the first unread enquiry per buyer and factory",asy
     assert.notEqual((await mail(await send())).key,alert.key);
     const {id:contact}=await rpc({actor:ids.buyer,side:"buyer",task:"resolve",card:{gid:"listing",title:"Desk",seller:"Another studio"}});
     const supportAlert=m=>vendorEnquiryEmail(client,m.contact,contact,m.id,"https://portal.example",m.support);
-    assert.ok((await supportAlert(await send(ids.buyer,contact))).text.endsWith("/admin/messages?contact="+contact));
+    const supportMail=await supportAlert(await send(ids.buyer,contact));
+    assert.ok(supportMail.text.endsWith("/admin/messages?contact="+contact));
+    assert.ok(supportMail.html.includes('href="https://portal.example/admin/messages?contact='+contact+'"'));
     assert.equal(await supportAlert(await send(ids.buyer,contact)),null);
   }finally{await db.close();}
 });

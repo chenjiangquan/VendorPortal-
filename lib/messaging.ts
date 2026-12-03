@@ -31,7 +31,7 @@ export async function notifyRecipient(email: string, incomingSide: string, id: n
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json",
       "Idempotency-Key": mail.key },
-    body: JSON.stringify({ from, to: [email], subject:mail.subject, text:mail.text }),
+    body: JSON.stringify({ from, to: [email], subject:mail.subject, text:mail.text, html:mail.html }),
     signal: AbortSignal.timeout(5000)
   });
   if (!response.ok) throw new Error("Notification rejected");
