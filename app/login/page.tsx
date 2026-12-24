@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -10,22 +10,29 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { LanguageSelect } from "@/components/layout/LanguageSelect";
 import { whatsappUrl } from "@/components/layout/LiveChatButton";
 import { LanguageProvider, useI18n } from "@/lib/i18n";
-import { createClient } from "@/lib/supabase/client";
+import smallPhoto from "./vendor-login-760.avif";
+import largePhoto from "./vendor-login-1122.avif";
 
 export default function LoginPage() {
-  return (
-    <Suspense fallback={<main className="flex min-h-screen items-center justify-center bg-panel px-4">Loading...</main>}>
-      <LanguageProvider><LoginForm /></LanguageProvider>
-    </Suspense>
-  );
+  return <LanguageProvider><LoginForm /></LanguageProvider>;
+}
+
+// Only the account notice depends on the query string during rendering.
+function AccountNotice() {
+  const { t } = useI18n();
+  const search = useSearchParams();
+  return search.get("suspended") && <div role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{t("login.suspended")}</div>;
 }
 
 function LoginForm() {
   const { t } = useI18n();
   const router = useRouter();
-  const search = useSearchParams();
+  const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  // The static form can be filled before hydration, but submission requires JS.
+  useEffect(() => setReady(true), []);
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,25 +42,28 @@ function LoginForm() {
       password: String(formData.get("password"))
     };
     setLoading(true);
-    const result = await signIn(credentials);
-    setLoading(false);
+    const result = await signIn(credentials)
+      .catch(() => ({ ok: false as const, error: "Network error" }))
+      .finally(() => setLoading(false));
     if (!result.ok) {
       toast.error(t(loginErrorKey(result.error)));
       return;
     }
     toast.success(t("login.success"));
+    const search = new URLSearchParams(window.location.search);
     const support=search.get("supportInbox");
     const contact=support||search.get("inbox");
     router.push(contact && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(contact) ? (support?"/admin":"/vendor")+"/messages?contact="+contact : "/dashboard");
-    router.refresh();
   }
 
   const inputStyle = "focus-ring h-12 w-full rounded-md border border-stone-300 bg-white px-4 placeholder:text-stone-500 xl:h-14";
   return (
     <main className="grid min-h-dvh grid-rows-[auto_auto_1fr_auto] bg-white text-stone-900 md:grid-cols-[46%_54%] md:grid-rows-[auto_1fr_auto] lg:grid-cols-[52%_48%]">
-      <div className="relative row-start-2 h-[clamp(7rem,21svh,14rem)] bg-[#41462b] md:col-start-1 md:row-span-3 md:row-start-1 md:h-auto">
-        <Image src="/images/vendor-login.webp" alt="" fill unoptimized priority className="object-cover object-[50%_48%] md:object-center" />
-      </div>
+      <picture className="relative row-start-2 h-[clamp(7rem,21svh,14rem)] bg-[#41462b] md:col-start-1 md:row-span-3 md:row-start-1 md:h-auto">
+        <source type="image/avif" media="(max-width: 767px)" srcSet={smallPhoto.src} />
+        <source type="image/avif" srcSet={largePhoto.src} />
+        <Image src="/images/vendor-login.webp" alt="" fill unoptimized loading="eager" fetchPriority="low" className="object-cover object-[50%_48%] md:object-center" />
+      </picture>
       <header className="z-10 col-start-1 row-start-1 flex items-center justify-between gap-2 px-4 py-3 md:col-end-3 md:items-start md:py-6 md:pl-[4%] md:pr-6">
         <div className="flex items-center gap-2 text-sm font-medium leading-tight text-[#103f27] md:gap-3 md:text-xl md:font-normal md:text-white lg:gap-4 lg:text-2xl xl:text-3xl">
           <span className="grid size-9 shrink-0 place-items-center bg-[#103f27] font-bold text-white md:size-12 md:bg-white md:text-[#103f27] lg:size-14 xl:size-16 xl:text-2xl">DSH</span>
@@ -62,11 +72,11 @@ function LoginForm() {
         <LanguageSelect variant="login" />
       </header>
       <div className="flex items-center px-6 py-8 md:col-start-2 md:row-start-2 md:px-[10%]">
-        <form onSubmit={login} className="mx-auto w-full max-w-[34rem]">
+        <form method="post" onSubmit={login} className="mx-auto w-full max-w-[34rem]">
           <p className="text-sm font-bold uppercase text-[#103f27] xl:text-lg">{t("login.portal")}</p>
-          <h1 className="mt-2 font-serif text-[2.5rem] leading-tight lg:text-5xl xl:text-7xl">{t("login.welcome")}</h1>
+          <h1 className="mt-2 font-serif text-[2.5rem] leading-tight max-[360px]:text-[2rem] lg:text-5xl xl:text-7xl">{t("login.welcome")}</h1>
           <p className="mt-2 text-base text-stone-600 xl:mt-3 xl:text-xl">{t("login.intro")}</p>
-          {search.get("suspended") && <div role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{t("login.suspended")}</div>}
+          <Suspense fallback={null}><AccountNotice /></Suspense>
           <div className="mt-6 space-y-5 lg:mt-9 lg:space-y-7">
             <label className="block">
               <span className="mb-2 block font-semibold">{t("login.email")}</span>
@@ -75,7 +85,7 @@ function LoginForm() {
             <div>
               <div className="mb-2 flex flex-wrap items-baseline justify-between gap-1">
                 <label htmlFor="password" className="font-semibold">{t("login.password")}</label>
-                <Link href="/forgot-password" className="text-sm font-semibold text-[#103f27] hover:underline">{t("login.forgot")}</Link>
+                <Link href="/forgot-password" prefetch={false} className="text-sm font-semibold text-[#103f27] hover:underline">{t("login.forgot")}</Link>
               </div>
               <div className="relative">
                 <input id="password" name="password" autoComplete="current-password" placeholder={t("login.placeholder")} type={showPassword ? "text" : "password"} required className={`${inputStyle} pr-14`} />
@@ -90,7 +100,7 @@ function LoginForm() {
               </div>
             </div>
           </div>
-          <button type="submit" disabled={loading} className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-[#103f27] px-4 py-3 text-white hover:bg-[#0a301c] disabled:opacity-60 lg:mt-8 xl:min-h-14">
+          <button type="submit" disabled={!ready || loading} className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-[#103f27] px-4 py-3 text-white hover:bg-[#0a301c] disabled:opacity-60 lg:mt-8 xl:min-h-14">
             <span className="text-lg font-semibold">{loading ? t("login.busy") : t("login.signIn")}</span>
             {!loading && <ArrowRight aria-hidden size={21} />}
           </button>
@@ -168,6 +178,7 @@ async function signInWithServerRoute(credentials: { email: string; password: str
 }
 
 async function signInWithBrowserClient(credentials: { email: string; password: string }) {
+  const { createClient } = await import("@/lib/supabase/client");
   const supabase = createClient();
   const { error } = await supabase.auth.signInWithPassword(credentials);
   if (error) {

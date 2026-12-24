@@ -4,7 +4,15 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import { portalTranslations } from "./portal-translations";
 
-export const languages = { en: "English", zh: "中文", hi: "हिन्दी", tr: "Türkçe", nl: "Nederlands" } as const;
+export const languages = {
+  en: "English",
+  zh: "中文",
+  hi: "हिन्दी",
+  tr: "Türkçe",
+  nl: "Nederlands",
+  id: "Bahasa Indonesia",
+  vi: "Tiếng Việt"
+} as const;
 type Language = keyof typeof languages;
 
 export function isLanguage(value: string | null): value is Language {
