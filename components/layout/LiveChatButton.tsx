@@ -3,7 +3,7 @@
 import { MessageCircle } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 
-const whatsappUrl = "https://wa.me/447521530350";
+export const whatsappUrl = "https://wa.me/447521530350";
 
 export function LiveChatButton({ inline = false }: { inline?: boolean }) {
   const { t } = useI18n();

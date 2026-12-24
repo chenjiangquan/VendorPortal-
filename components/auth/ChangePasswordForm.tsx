@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { KeyRound } from "lucide-react";
@@ -8,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 
 export function ChangePasswordForm({ redirectTo }: { redirectTo: string }) {
   const router = useRouter();
+  const { t } = useI18n();
   const [loading, setLoading] = useState(false);
 
   async function change(formData: FormData) {
@@ -16,19 +18,19 @@ export function ChangePasswordForm({ redirectTo }: { redirectTo: string }) {
     const confirmPassword = String(formData.get("confirmPassword") ?? "");
 
     if (!currentPassword) {
-      toast.error("Current password is required.");
+      toast.error(t("password.missing"));
       return;
     }
     if (newPassword.length < 10) {
-      toast.error("New password must be at least 10 characters.");
+      toast.error(t("password.short"));
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("New password and confirmation do not match.");
+      toast.error(t("password.mismatch"));
       return;
     }
     if (newPassword === currentPassword) {
-      toast.error("New password must be different from current password.");
+      toast.error(t("password.same"));
       return;
     }
 
@@ -39,7 +41,7 @@ export function ChangePasswordForm({ redirectTo }: { redirectTo: string }) {
 
     if (userError || !email) {
       setLoading(false);
-      toast.error("Unable to verify current user.");
+      toast.error(t("password.verify"));
       return;
     }
 
@@ -50,7 +52,7 @@ export function ChangePasswordForm({ redirectTo }: { redirectTo: string }) {
 
     if (verifyError) {
       setLoading(false);
-      toast.error("Current password is incorrect.");
+      toast.error(t("password.incorrect"));
       return;
     }
 
@@ -62,7 +64,7 @@ export function ChangePasswordForm({ redirectTo }: { redirectTo: string }) {
       return;
     }
 
-    toast.success("Password updated successfully.");
+    toast.success(t("password.success"));
     router.push(redirectTo);
     router.refresh();
   }
@@ -74,19 +76,19 @@ export function ChangePasswordForm({ redirectTo }: { redirectTo: string }) {
           <KeyRound className="h-5 w-5 text-ink" />
         </div>
         <div>
-          <h2 className="font-semibold text-ink">Update password</h2>
-          <p className="text-sm text-slate-500">Re-enter your current password before setting a new one.</p>
+          <h2 className="font-semibold text-ink">{t("password.title")}</h2>
+          <p className="text-sm text-slate-500">{t("password.help")}</p>
         </div>
       </div>
 
       <div className="mt-6 space-y-4">
-        <Field name="currentPassword" label="Current password" autoComplete="current-password" />
-        <Field name="newPassword" label="New password" autoComplete="new-password" minLength={10} />
-        <Field name="confirmPassword" label="Confirm new password" autoComplete="new-password" minLength={10} />
+        <Field name="currentPassword" label={t("password.current")} autoComplete="current-password" />
+        <Field name="newPassword" label={t("password.new")} autoComplete="new-password" minLength={10} />
+        <Field name="confirmPassword" label={t("password.confirm")} autoComplete="new-password" minLength={10} />
       </div>
 
       <button disabled={loading} className="mt-6 inline-flex items-center justify-center rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-60">
-        {loading ? "Updating..." : "Update password"}
+        {loading ? t("password.busy") : t("password.title")}
       </button>
     </form>
   );

@@ -124,10 +124,10 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
         await cleanupUploadedTemporaryImages(uploadedTemporaryPaths);
         setProductImages(productImages);
         setImageCount(productImages.length);
-        toast.error(json.error ?? "Update request could not be submitted. Please contact admin.");
+        toast.error(json.error ?? t("product.updateFailed"));
         return;
       }
-      toast.success("Update request submitted for admin review.");
+      toast.success(t("product.updateSent"));
       router.push(`/vendor/products/${product.id}`);
       router.refresh();
       return;
@@ -155,7 +155,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
         toast.error(formatApiError(submitJson, "Could not submit product.", t));
         return;
       }
-      toast.success("Product submitted to admin.");
+      toast.success(t("product.sent"));
       router.push(`/vendor/products/${product.id}`);
       router.refresh();
       return;
@@ -178,21 +178,21 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
         toast.error(formatApiError(submitJson, "Could not submit product.", t));
         return;
       }
-      toast.success("Product submitted to admin.");
+      toast.success(t("product.sent"));
     } else {
-      toast.success("Draft saved.");
+      toast.success(t("product.saved"));
     }
     router.push(`/vendor/products/${id}`);
     router.refresh();
   }
 
   async function deleteProduct() {
-    const confirmed = window.confirm(product?.id ? "Delete this product?" : "Discard this product?");
+    const confirmed = window.confirm(product?.id ? t("product.confirmDelete") : t("product.confirmDiscard"));
     if (!confirmed) return;
 
     if (!product?.id) {
       await cleanupUploadedTemporaryImages(productImages.flatMap((image) => image.storage_path && !image.is_temporary ? [image.storage_path] : []));
-      toast.success("Product discarded.");
+      toast.success(t("product.discarded"));
       router.push("/vendor/products");
       return;
     }
@@ -203,11 +203,11 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
       body: JSON.stringify({ productIds: [product.id] })
     }, "Product could not be deleted. Please check your connection and try again.");
     if (!res?.ok) {
-      toast.error(json.error ?? "Product could not be deleted.");
+      toast.error(json.error ?? t("product.deleteFailed"));
       return;
     }
 
-    toast.success(json.requestCount ? "Delete request submitted." : "Product deleted.");
+    toast.success(json.requestCount ? t("product.deleteRequestSubmitted") : t("product.deleted"));
     router.push("/vendor/products");
     router.refresh();
   }
@@ -291,10 +291,10 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
 
       <Section title={t("product.pricingInventory")}>
         {hasVariants && <p className="md:col-span-2 rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-800">{t("product.variantPriceNotice")}</p>}
-        <MoneyField name="price" label={t("product.price")} requiredMark={!hasVariants} value={mainPrice} placeholder={hasVariants ? "Set prices in variants below" : undefined} onChange={(event) => setMainPrice(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
-        <MoneyField name="compare_at_price" label={t("product.compareAtPrice")} help={<CompareAtPriceHelp />} value={mainCompareAtPrice} placeholder={hasVariants ? "Set compare-at prices in variants below" : undefined} onChange={(event) => setMainCompareAtPrice(event.target.value)} disabled={readOnly || hasVariants} />
+        <MoneyField name="price" label={t("product.price")} requiredMark={!hasVariants} value={mainPrice} placeholder={hasVariants ? t("product.variantPrices") : undefined} onChange={(event) => setMainPrice(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
+        <MoneyField name="compare_at_price" label={t("product.compareAtPrice")} help={<CompareAtPriceHelp />} value={mainCompareAtPrice} placeholder={hasVariants ? t("product.variantOriginal") : undefined} onChange={(event) => setMainCompareAtPrice(event.target.value)} disabled={readOnly || hasVariants} />
         <Field name="sku" label={t("product.sku")} defaultValue={product?.sku} disabled={readOnly} />
-        <Field name="stock" label={t("product.stock")} requiredMark={!hasVariants} type="number" value={mainStock} placeholder={hasVariants ? "Set stock in variants below" : undefined} onChange={(event) => setMainStock(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
+        <Field name="stock" label={t("product.stock")} requiredMark={!hasVariants} type="number" value={mainStock} placeholder={hasVariants ? t("product.variantStock") : undefined} onChange={(event) => setMainStock(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
       </Section>
 
       <Section title={t("product.images")}>
@@ -308,7 +308,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
           onImagesChange={setProductImages}
           aiTitle={title}
         />
-        {isChangeRequest && <p className="md:col-span-2 text-sm text-slate-500">Image changes will be submitted for admin review and will not update Shopify until approved.</p>}
+        {isChangeRequest && <p className="md:col-span-2 text-sm text-slate-500">{t("image.review")}</p>}
       </Section>
 
       <Section title={t("product.variants")}>

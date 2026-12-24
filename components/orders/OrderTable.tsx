@@ -1,10 +1,11 @@
+import { TranslatedText } from "@/components/ui/TranslatedText";
 import Link from "next/link";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
 export function OrderTable({ orders, basePath }: { orders: any[]; basePath: string }) {
   if (!orders.length) {
-    return <div className="rounded-2xl border border-dashed border-line bg-white p-8 text-center text-slate-500 shadow-sm">No orders found.</div>;
+    return <div className="rounded-2xl border border-dashed border-line bg-white p-8 text-center text-slate-500 shadow-sm"><TranslatedText translationKey="order.empty" fallback="No orders found." /></div>;
   }
 
   return (
@@ -12,11 +13,11 @@ export function OrderTable({ orders, basePath }: { orders: any[]; basePath: stri
       <table className="w-full text-left text-sm">
         <thead className="bg-panel text-xs uppercase text-slate-500">
           <tr>
-            <th className="px-4 py-3">Order</th>
-            <th className="px-4 py-3">Customer</th>
-            <th className="px-4 py-3">Subtotal</th>
-            <th className="px-4 py-3">Status</th>
-            <th className="px-4 py-3">Ordered</th>
+            <th className="px-4 py-3"><TranslatedText translationKey="order.order" fallback="Order" /></th>
+            <th className="px-4 py-3"><TranslatedText translationKey="order.customer" fallback="Customer" /></th>
+            <th className="px-4 py-3"><TranslatedText translationKey="order.subtotal" fallback="Subtotal" /></th>
+            <th className="px-4 py-3"><TranslatedText translationKey="product.status" fallback="Status" /></th>
+            <th className="px-4 py-3"><TranslatedText translationKey="order.ordered" fallback="Ordered" /></th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">

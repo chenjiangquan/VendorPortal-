@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Boxes, ClipboardCheck, Home, KeyRound, Mail, Package, Settings, Store, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
+import { LanguageSelect } from "./LanguageSelect";
 
 const adminItems = [
   { href: "/admin", labelKey: "nav.dashboard", icon: Home },
@@ -38,7 +39,7 @@ const vendorItems = [
 
 export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"; supportInbox?:boolean }) {
   const pathname = usePathname();
-  const { language, setLanguage, t } = useI18n();
+  const { t } = useI18n();
   const items = role === "admin" ? adminItems.filter(item=>item.href!=="/admin/messages"||supportInbox) : vendorItems;
   const inboxPath=`/${role}/messages`;
   const [counts, setCounts] = useState<SidebarCounts>({ newProducts: 0, editRequests: 0, deleteRequests: 0 });
@@ -89,7 +90,7 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
   }, [role]);
 
   return (
-    <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-line bg-white px-4 py-5 shadow-sm md:block">
+    <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col overflow-y-auto border-r border-line bg-white px-4 py-5 shadow-sm md:flex">
       <Link href={`/${role}`} className="block rounded-xl px-3 py-2 text-lg font-semibold text-ink">
         Vendor Portal
       </Link>
@@ -117,13 +118,7 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
           );
         })}
       </nav>
-      <div className="absolute bottom-5 left-4 right-4 rounded-2xl border border-line bg-panel p-3">
-        <div className="text-xs font-semibold uppercase text-slate-500">{t("nav.language")}</div>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => setLanguage("en")} className={cn("rounded-xl px-3 py-2 text-sm font-semibold", language === "en" ? "bg-ink text-white" : "bg-white text-slate-700")}>{t("nav.english")}</button>
-          <button type="button" onClick={() => setLanguage("zh")} className={cn("rounded-xl px-3 py-2 text-sm font-semibold", language === "zh" ? "bg-ink text-white" : "bg-white text-slate-700")}>{t("nav.chinese")}</button>
-        </div>
-      </div>
+      <LanguageSelect />
     </aside>
   );
 }

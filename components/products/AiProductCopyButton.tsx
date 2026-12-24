@@ -102,7 +102,7 @@ export function AiProductCopyButton({
       const json = await res.json().catch(() => ({}));
       if (controller.signal.aborted || requestIdRef.current !== requestId) return;
       if (!res.ok) {
-        toast.error(json.error ?? "AI product copy generation failed.");
+        toast.error(json.error ?? t("ai.copyFailed"));
         return;
       }
 
@@ -110,7 +110,7 @@ export function AiProductCopyButton({
       toast.success(t("ai.copyReady"));
     } catch (error) {
       if (controller.signal.aborted || requestIdRef.current !== requestId) return;
-      toast.error(error instanceof Error ? error.message : "AI product copy generation failed.");
+      toast.error(error instanceof Error ? error.message : t("ai.copyFailed"));
     } finally {
       if (abortRef.current === controller && requestIdRef.current === requestId) {
         abortRef.current = null;

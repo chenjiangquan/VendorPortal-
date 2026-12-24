@@ -39,7 +39,7 @@ export function BuyerAccess({product,contact,expired,single,replyNotice}:{produc
   </form>;
 }
 export function Inbox({side,product,contact,single=false}:{side:Side;product?:string;contact?:string;single?:boolean}) {
-  const {language}=useI18n(); const tr=(en:string,zh:string)=>side!=="buyer"&&language==="zh"?zh:en;
+  const { t: tr } = useI18n();
   const [threads,setThreads]=useState<Thread[]>([]), [peer,select]=useState<Peer|null>(null);
   const [directory,setDirectory]=useState(false),[q,query]=useState(""),[matches,setMatches]=useState<Peer[]>([]);
   const [attachment,attach]=useState<Attachment|null>(null),[revision,refresh]=useState(0);
@@ -79,7 +79,7 @@ export function Inbox({side,product,contact,single=false}:{side:Side;product?:st
     {error && <p role="alert" className="mb-2 bg-red-50 p-3 text-red-800">{error}</p>}
     <div className={side!=="buyer" ? "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-white md:grid-cols-[clamp(220px,28%,380px)_minmax(0,1fr)]" : "grid min-h-[520px] overflow-hidden rounded-lg border border-line bg-white md:grid-cols-[minmax(215px,32%)_1fr]"}>
       <aside className={(peer&&!directory?"hidden md:block ":"")+"min-w-0 border-r border-line "+(side!=="buyer"?"min-h-0 overflow-y-auto":"")}>
-        <header className="sticky top-0 flex min-h-16 items-center justify-between gap-2 border-b border-line bg-white p-4"><strong>{directory?"Find a supplier":tr("Conversations","会话")}</strong>
+        <header className="sticky top-0 flex min-h-16 items-center justify-between gap-2 border-b border-line bg-white p-4"><strong>{directory?"Find a supplier":tr("inbox.conversations")}</strong>
           {side==="buyer"&&<button disabled={!ready} aria-label={directory?"Back to conversations":"New message"} title={directory?"Back to conversations":"New message"} className="rounded p-2 hover:bg-panel disabled:opacity-40" onClick={()=>setDirectory(!directory)}>{directory?<X size={20}/>:<MailPlus size={20}/>}</button>}</header>
         {directory?<><label className="m-3 flex items-center gap-2 rounded border border-line px-2"><Search size={16}/><input autoFocus aria-label="Search suppliers" placeholder="Search suppliers" value={q} onChange={e=>query(e.target.value)} className="min-w-0 w-full py-2"/></label>
           {matches.map(v=><button className="flex w-full items-center gap-2 border-b border-line p-4 text-left text-sm hover:bg-panel" key={v.id} onClick={()=>open(v)}><Factory size={17}/>{v.name}</button>)}
@@ -87,17 +87,17 @@ export function Inbox({side,product,contact,single=false}:{side:Side;product?:st
           <>{threads.map(v=><button className={"block w-full border-b border-line p-4 text-left "+(v.id===peer?.id?"bg-panel":"hover:bg-panel")} key={v.id} onClick={()=>open(v)}>
             <div className="flex justify-between gap-2 text-sm font-semibold"><span>{v.name}</span>{v.unread>0&&<span className="rounded bg-[#b91c1c] px-2 text-white">{v.unread}</span>}</div>
             <p className="mt-1 truncate text-sm text-slate-500">{v.preview}</p>
-            {side!=="buyer"&&v.sender==="buyer"&&<small className="text-amber-800">{tr("Awaiting reply","待回复")}</small>}
+            {side!=="buyer"&&v.sender==="buyer"&&<small className="text-amber-800">{tr("inbox.awaiting")}</small>}
           </button>)}
-          {ready&&!threads.length&&<p className="p-4 text-sm text-slate-500">{tr("No conversations yet.","暂无会话。")}</p>}</>}
+          {ready&&!threads.length&&<p className="p-4 text-sm text-slate-500">{tr("inbox.empty")}</p>}</>}
       </aside>
       {peer&&!directory?<Conversation key={peer.id} {...{side,peer,attachment,tr}} onRemove={()=>attach(null)} onBack={()=>open(null)} onChange={()=>refresh(v=>v+1)}/>:
-        <div className="hidden flex-col items-center justify-center gap-3 text-slate-500 md:flex"><InboxIcon size={28}/>{tr("Select a conversation","选择一个会话")}</div>}
+        <div className="hidden flex-col items-center justify-center gap-3 text-slate-500 md:flex"><InboxIcon size={28}/>{tr("inbox.select")}</div>}
     </div>
     {side==="buyer"&&<button className="mt-3 text-sm underline" onClick={async()=>{try{await api(side,"logout",{},true);location.reload();}catch(e){err((e as Error).message);}}}>Sign out of inbox</button>}
   </section>;
 }
-function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:Side;peer:Peer;attachment:Attachment|null;onRemove:()=>void;onBack?:()=>void;onChange?:()=>void;tr:(en:string,zh:string)=>string}) {
+function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:Side;peer:Peer;attachment:Attachment|null;onRemove:()=>void;onBack?:()=>void;onChange?:()=>void;tr:ReturnType<typeof useI18n>["t"]}) {
   const [messages,setMessages]=useState<Msg[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false);
   const [error,err]=useState(""),[more,setMore]=useState(false),[rev,bump]=useState(0);
   const read=useRef(0), older=useRef(false),end=useRef<HTMLDivElement>(null),last=useRef(0);
@@ -121,10 +121,10 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
   async function previous(){try{const rows=await api<Msg[]>(side,"history",{peer:peer.id,cursor:messages[0].id});older.current=true;
     setMessages(prev=>[...new Map([...rows,...prev].map(m=>[m.id,m])).values()]);setMore(rows.length===50);}catch(e){err((e as Error).message);}}
   return <article className="flex min-h-0 min-w-0 flex-1 flex-col">
-    <header className="flex min-h-16 items-center gap-2 border-b border-line px-4">{onBack&&<button className="md:hidden" title="Back" aria-label="Back" onClick={onBack}><ArrowLeft size={20}/></button>}
+    <header className="flex min-h-16 items-center gap-2 border-b border-line px-4">{onBack&&<button className="md:hidden" title={tr("common.back")} aria-label={tr("common.back")} onClick={onBack}><ArrowLeft size={20}/></button>}
       <MessageSquare size={18}/><h2 className="font-semibold">{peer.name}</h2></header>
     <div className={side!=="buyer"||!onBack ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "h-[45vh] max-h-[55vh] min-h-56 flex-1 basis-auto overflow-y-auto p-4"}>
-      {more&&<button onClick={previous} className="text-sm underline">{tr("Earlier messages","更早的消息")}</button>}
+      {more&&<button onClick={previous} className="text-sm underline">{tr("inbox.earlier")}</button>}
       {messages.map(m=><div key={m.id} className={"my-3 flex flex-col "+(m.sender===side?"items-end":"items-start")}>
         <div className={"max-w-[90%] space-y-2 rounded-lg p-3 "+(m.sender===side?"bg-emerald-50":"bg-panel")}>{m.product&&<ProductCard card={m.product}/>}
         <p className="whitespace-pre-wrap break-words text-sm">{m.body}</p></div>
@@ -138,13 +138,13 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
       {attachment&&<div className="flex items-center gap-2"><ProductCard card={attachment.card}/><button aria-label="Remove product" type="button" onClick={onRemove}><X size={16}/></button></div>}
       {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
       {side==="buyer"&&!messages.length&&<p className="text-xs text-slate-600">When you send an enquiry, we save your verified email in our customer records. This does not subscribe you to marketing.</p>}
-      <label className="sr-only" htmlFor="message-body">{tr("Message","消息")}</label>
+      <label className="sr-only" htmlFor="message-body">{tr("inbox.message")}</label>
       <textarea id="message-body" rows={2} maxLength={4000} value={draft} onChange={e=>setDraft(e.target.value)} onKeyDown={e=>{
         if(e.key!=="Enter"||e.shiftKey||e.altKey||e.ctrlKey||e.metaKey||e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)return;
         e.preventDefault();
         if(!e.repeat&&!busy&&draft.trim())e.currentTarget.form?.requestSubmit();
-      }} placeholder={tr("Write a message…","输入消息…")} className="w-full rounded border border-line p-2 text-sm"/>
-      <div className="flex justify-end"><button disabled={busy||!draft.trim()} className="flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm text-white disabled:opacity-40"><Send size={15}/>{tr("Send","发送")}</button></div>
+      }} placeholder={tr("inbox.write")} className="w-full rounded border border-line p-2 text-sm"/>
+      <div className="flex justify-end"><button disabled={busy||!draft.trim()} className="flex items-center gap-2 rounded bg-ink px-4 py-2 text-sm text-white disabled:opacity-40"><Send size={15}/>{tr("inbox.send")}</button></div>
     </form>
   </article>;
 }

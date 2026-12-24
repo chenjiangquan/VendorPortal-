@@ -66,9 +66,9 @@ export function CategorySelector({
       {open && !disabled ? (
         <div className="absolute z-20 mt-2 w-full overflow-hidden rounded-2xl border border-line bg-white shadow-xl">
           <div className="border-b border-line p-3">
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search categories" className="focus-ring w-full rounded-xl border border-line px-3 py-2 text-sm" />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("product.searchCategory")} className="focus-ring w-full rounded-xl border border-line px-3 py-2 text-sm" />
             <button type="button" onClick={() => { setPath(path.slice(0, -1)); setQuery(""); }} disabled={!path.length && !query} className="mt-2 text-xs font-semibold text-slate-600 disabled:text-slate-300">
-              {path.length || query ? "Back" : "Back to All"}
+              {path.length || query ? t("common.back") : t("product.backAll")}
             </button>
           </div>
           <div className="max-h-80 overflow-auto p-2">
@@ -78,7 +78,7 @@ export function CategorySelector({
                 {category.children?.length && !query.trim() ? <ChevronRight className="h-4 w-4 text-slate-400" /> : null}
               </button>
             ))}
-            {!results.length && <p className="p-4 text-sm text-slate-500">No categories found.</p>}
+            {!results.length && <p className="p-4 text-sm text-slate-500">{t("product.noCategories")}</p>}
           </div>
         </div>
       ) : null}

@@ -1,15 +1,17 @@
 "use client";
 
+import { useI18n } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
 export function VendorProductDeleteButton({ productId }: { productId: string }) {
   const router = useRouter();
+  const { t } = useI18n();
   const [loading, setLoading] = useState(false);
 
   async function deleteProduct() {
-    const confirmed = window.confirm("Delete this product? It will be removed from your active products.");
+    const confirmed = window.confirm(t("product.confirmDelete"));
     if (!confirmed) return;
 
     setLoading(true);
@@ -22,11 +24,11 @@ export function VendorProductDeleteButton({ productId }: { productId: string }) 
     setLoading(false);
 
     if (!res.ok) {
-      toast.error(json.error ?? "Product could not be deleted.");
+      toast.error(json.error ?? t("product.deleteFailed"));
       return;
     }
 
-    toast.success(json.requestCount ? "Delete request submitted." : "Product deleted.");
+    toast.success(json.requestCount ? t("product.deleteRequestSubmitted") : t("product.deleted"));
     router.push("/vendor/products");
     router.refresh();
   }
@@ -38,7 +40,7 @@ export function VendorProductDeleteButton({ productId }: { productId: string }) 
       disabled={loading}
       className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
     >
-      {loading ? "Deleting..." : "Delete product"}
+      {loading ? t("product.deleting") : t("product.deleteProduct")}
     </button>
   );
 }

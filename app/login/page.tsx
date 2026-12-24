@@ -3,20 +3,25 @@
 import { Suspense, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { LanguageSelect } from "@/components/layout/LanguageSelect";
+import { whatsappUrl } from "@/components/layout/LiveChatButton";
+import { LanguageProvider, useI18n } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   return (
     <Suspense fallback={<main className="flex min-h-screen items-center justify-center bg-panel px-4">Loading...</main>}>
-      <LoginForm />
+      <LanguageProvider><LoginForm /></LanguageProvider>
     </Suspense>
   );
 }
 
 function LoginForm() {
+  const { t } = useI18n();
   const router = useRouter();
   const search = useSearchParams();
   const [loading, setLoading] = useState(false);
@@ -33,46 +38,78 @@ function LoginForm() {
     const result = await signIn(credentials);
     setLoading(false);
     if (!result.ok) {
-      toast.error(result.error);
+      toast.error(t(loginErrorKey(result.error)));
       return;
     }
-    toast.success("Signed in.");
+    toast.success(t("login.success"));
     const support=search.get("supportInbox");
     const contact=support||search.get("inbox");
     router.push(contact && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(contact) ? (support?"/admin":"/vendor")+"/messages?contact="+contact : "/dashboard");
     router.refresh();
   }
 
+  const inputStyle = "focus-ring h-12 w-full rounded-md border border-stone-300 bg-white px-4 placeholder:text-stone-500 xl:h-14";
   return (
-    <main className="flex min-h-screen items-center justify-center bg-panel px-4">
-      <form onSubmit={login} className="w-full max-w-md rounded-2xl border border-line bg-white p-8 shadow-soft">
-        <h1 className="text-2xl font-semibold text-ink">Vendor Portal</h1>
-        <p className="mt-2 text-sm text-slate-500">Sign in with the credentials provided by the platform admin.</p>
-        {search.get("suspended") && <div className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">This vendor account is suspended or inactive.</div>}
-        <div className="mt-6 space-y-4">
-          <label className="block"><span className="text-sm font-medium">Email</span><input name="email" type="email" required className="focus-ring mt-1 w-full rounded-xl border border-line bg-white px-4 py-2 text-sm shadow-sm" /></label>
-          <label className="block">
-            <span className="text-sm font-medium">Password</span>
-            <div className="relative mt-1">
-              <input name="password" type={showPassword ? "text" : "password"} required className="focus-ring w-full rounded-xl border border-line bg-white px-4 py-2 pr-12 text-sm shadow-sm" />
-              <button
-                type="button"
-                onClick={() => setShowPassword((value) => !value)}
-                className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-ink"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+    <main className="grid min-h-dvh grid-rows-[auto_auto_1fr_auto] bg-white text-stone-900 md:grid-cols-[46%_54%] md:grid-rows-[auto_1fr_auto] lg:grid-cols-[52%_48%]">
+      <div className="relative row-start-2 h-[clamp(7rem,21svh,14rem)] bg-[#41462b] md:col-start-1 md:row-span-3 md:row-start-1 md:h-auto">
+        <Image src="/images/vendor-login.webp" alt="" fill unoptimized priority className="object-cover object-[50%_48%] md:object-center" />
+      </div>
+      <header className="z-10 col-start-1 row-start-1 flex items-center justify-between gap-2 px-4 py-3 md:col-end-3 md:items-start md:py-6 md:pl-[4%] md:pr-6">
+        <div className="flex items-center gap-2 text-sm font-medium leading-tight text-[#103f27] md:gap-3 md:text-xl md:font-normal md:text-white lg:gap-4 lg:text-2xl xl:text-3xl">
+          <span className="grid size-9 shrink-0 place-items-center bg-[#103f27] font-bold text-white md:size-12 md:bg-white md:text-[#103f27] lg:size-14 xl:size-16 xl:text-2xl">DSH</span>
+          <span className="md:drop-shadow-md">Direct Source Home</span>
+        </div>
+        <LanguageSelect variant="login" />
+      </header>
+      <div className="flex items-center px-6 py-8 md:col-start-2 md:row-start-2 md:px-[10%]">
+        <form onSubmit={login} className="mx-auto w-full max-w-[34rem]">
+          <p className="text-sm font-bold uppercase text-[#103f27] xl:text-lg">{t("login.portal")}</p>
+          <h1 className="mt-2 font-serif text-[2.5rem] leading-tight lg:text-5xl xl:text-7xl">{t("login.welcome")}</h1>
+          <p className="mt-2 text-base text-stone-600 xl:mt-3 xl:text-xl">{t("login.intro")}</p>
+          {search.get("suspended") && <div role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-700">{t("login.suspended")}</div>}
+          <div className="mt-6 space-y-5 lg:mt-9 lg:space-y-7">
+            <label className="block">
+              <span className="mb-2 block font-semibold">{t("login.email")}</span>
+              <input name="email" type="email" autoComplete="username" placeholder="name@company.com" required className={inputStyle} />
+            </label>
+            <div>
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-1">
+                <label htmlFor="password" className="font-semibold">{t("login.password")}</label>
+                <Link href="/forgot-password" className="text-sm font-semibold text-[#103f27] hover:underline">{t("login.forgot")}</Link>
+              </div>
+              <div className="relative">
+                <input id="password" name="password" autoComplete="current-password" placeholder={t("login.placeholder")} type={showPassword ? "text" : "password"} required className={`${inputStyle} pr-14`} />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((value) => !value)}
+                  className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-md text-stone-500 hover:text-stone-900"
+                  aria-label={showPassword ? t("login.hide") : t("login.show")}
+                >
+                  {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              </div>
             </div>
-          </label>
-        </div>
-        <div className="mt-4 flex justify-end">
-          <Link href="/forgot-password" className="text-sm font-medium text-slate-600 hover:text-ink">Forgot password?</Link>
-        </div>
-        <button disabled={loading} className="mt-6 w-full rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-60">{loading ? "Signing in..." : "Sign in"}</button>
-      </form>
+          </div>
+          <button type="submit" disabled={loading} className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-[#103f27] px-4 py-3 text-white hover:bg-[#0a301c] disabled:opacity-60 lg:mt-8 xl:min-h-14">
+            <span className="text-lg font-semibold">{loading ? t("login.busy") : t("login.signIn")}</span>
+            {!loading && <ArrowRight aria-hidden size={21} />}
+          </button>
+          <p className="mt-5 text-center text-sm text-stone-600 xl:mt-6 xl:text-base">
+            {t("login.help")} <a className="font-medium text-[#103f27] underline underline-offset-2" href={whatsappUrl} target="_blank" rel="noopener noreferrer">{t("login.support")}</a>
+          </p>
+        </form>
+      </div>
+      <footer className="px-4 pb-6 text-center text-sm text-stone-500 md:col-start-2 md:row-start-3 md:pb-10 md:pt-6">&copy; Direct Source Home</footer>
     </main>
   );
+}
+
+function loginErrorKey(message: string) {
+  if (/invalid login credentials|valid email and password/i.test(message)) return "login.invalid";
+  if (/email not confirmed/i.test(message)) return "login.unconfirmed";
+  if (/too many|rate limit/i.test(message)) return "login.rateLimit";
+  if (/fetch|network|timed out|connection/i.test(message)) return "login.network";
+  return "login.failed";
 }
 
 async function signIn(credentials: { email: string; password: string }) {

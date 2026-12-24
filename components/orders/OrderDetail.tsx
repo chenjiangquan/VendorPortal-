@@ -1,3 +1,4 @@
+import { TranslatedText } from "@/components/ui/TranslatedText";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatCurrency, formatDate } from "@/lib/utils";
 
@@ -16,7 +17,7 @@ export function OrderDetail({ order }: { order: any }) {
         <div className="mt-5 overflow-hidden rounded-xl border border-line">
           <table className="w-full text-left text-sm">
             <thead className="bg-panel text-xs uppercase text-slate-500">
-              <tr><th className="px-3 py-2">Item</th><th className="px-3 py-2">SKU</th><th className="px-3 py-2">Qty</th><th className="px-3 py-2">Total</th></tr>
+              <tr><th className="px-3 py-2"><TranslatedText translationKey="order.item" fallback="Item" /></th><th className="px-3 py-2">SKU</th><th className="px-3 py-2"><TranslatedText translationKey="order.quantity" fallback="Qty" /></th><th className="px-3 py-2"><TranslatedText translationKey="order.total" fallback="Total" /></th></tr>
             </thead>
             <tbody className="divide-y divide-line">
               {(order.vendor_order_items ?? []).map((item: any) => (
@@ -32,11 +33,11 @@ export function OrderDetail({ order }: { order: any }) {
         </div>
       </section>
       <aside className="rounded-2xl border border-line bg-white p-6 shadow-sm">
-        <h3 className="font-semibold">Fulfilment details</h3>
+        <h3 className="font-semibold"><TranslatedText translationKey="order.fulfilment" fallback="Fulfilment details" /></h3>
         <dl className="mt-4 space-y-3 text-sm">
-          <div><dt className="text-slate-500">Customer</dt><dd>{order.customer_name}</dd></div>
-          <div><dt className="text-slate-500">Shipping address</dt><dd>{[address.name, address.address1, address.address2, address.city, address.province, address.zip, address.country].filter(Boolean).join(", ")}</dd></div>
-          <div><dt className="text-slate-500">Email</dt><dd>{order.customer_email}</dd></div>
+          <div><dt className="text-slate-500"><TranslatedText translationKey="order.customer" fallback="Customer" /></dt><dd>{order.customer_name}</dd></div>
+          <div><dt className="text-slate-500"><TranslatedText translationKey="order.address" fallback="Shipping address" /></dt><dd>{[address.name, address.address1, address.address2, address.city, address.province, address.zip, address.country].filter(Boolean).join(", ")}</dd></div>
+          <div><dt className="text-slate-500"><TranslatedText translationKey="order.email" fallback="Email" /></dt><dd>{order.customer_email}</dd></div>
         </dl>
       </aside>
     </div>

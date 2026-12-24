@@ -55,14 +55,14 @@ export function ProductImageUploader({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image_positions: sorted.map((image, index) => ({ id: image.id, position: index })) })
-      }).catch(() => toast.error("Could not save image order."));
+      }).catch(() => toast.error(t("image.orderFailed")));
     }
   }
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     if (images.length + files.length > 12) {
-      toast.error("Maximum 12 images.");
+      toast.error(t("image.limit"));
       return;
     }
     setUploading(true);
@@ -70,11 +70,11 @@ export function ProductImageUploader({
     const uploaded: ProductImageDraft[] = [];
     for (const file of Array.from(files)) {
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-        toast.error(`${file.name} is not jpg, png, or webp.`);
+        toast.error(t("image.wrongFormat").replace("{file}", () => file.name));
         continue;
       }
       if (file.size > 8 * 1024 * 1024) {
-        toast.error(`${file.name} is larger than 8MB.`);
+        toast.error(t("image.tooLarge").replace("{file}", () => file.name));
         continue;
       }
       const safeFileName = createSafeStorageFileName(file);
@@ -99,12 +99,12 @@ export function ProductImageUploader({
       });
       const json: { image?: ProductImageDraft; error?: string } = await res.json();
       if (res.ok && json.image) uploaded.push(json.image);
-      else toast.error(json.error ?? "Image upload saved to storage but could not be linked.");
+      else toast.error(json.error ?? t("image.linkFailed"));
     }
     setUploading(false);
     if (uploaded.length) {
       commit([...images, ...uploaded]);
-      toast.success(productId ? "Images uploaded." : "Images uploaded. They will be attached when you save the product.");
+      toast.success(productId ? t("image.uploaded") : t("image.pending"));
     }
   }
 
@@ -118,7 +118,7 @@ export function ProductImageUploader({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ image_alt: { id, alt_text: altText } })
     });
-    if (!res.ok) toast.error("Could not update image alt text.");
+    if (!res.ok) toast.error(t("image.altFailed"));
   }
 
   async function remove(image: ProductImageDraft) {
@@ -131,12 +131,12 @@ export function ProductImageUploader({
         body: JSON.stringify({ delete_image_id: image.id })
       });
       if (!res.ok) {
-        toast.error("Could not remove image.");
+        toast.error(t("image.removeFailed"));
         return;
       }
     }
     commit(images.filter((item) => item.id !== image.id));
-    toast.success("Image removed.");
+    toast.success(t("image.removed"));
   }
 
   function moveByDrag(targetId: string) {
