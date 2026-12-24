@@ -9,7 +9,7 @@ export default async function VendorOrdersPage({searchParams}:{searchParams:Prom
   const { vendor } = await requireVendor();
   const supabase = await createClient();
   const open = (await searchParams).status === "open";
-  const query = supabase.from("vendor_orders").select("*").eq("vendor_id", vendor.id).order("ordered_at", { ascending: false });
+  const query = supabase.from("vendor_orders").select("id,shopify_order_name,customer_name,vendor_subtotal,currency,status,ordered_at").eq("vendor_id", vendor.id).order("ordered_at", { ascending: false });
   const { data } = await (open ? query.eq("status","open") : query);
   const orders = data ?? [];
   return <DashboardShell role="vendor" title="Orders">

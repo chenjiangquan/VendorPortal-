@@ -4,5 +4,5 @@ import { requireVendor } from "@/lib/auth";
 
 export default async function ChangePasswordPage() {
   await requireVendor();
-  return <DashboardShell role="vendor" title="Change Password"><ChangePasswordForm redirectTo="/vendor/settings" /></DashboardShell>;
+  return <DashboardShell role="vendor" title="Change Password"><ChangePasswordForm redirectTo="/vendor" /></DashboardShell>;
 }

@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import Link, { useLinkStatus } from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Boxes, ChevronDown, CircleHelp, Home, KeyRound, Mail, Menu, Package, Settings, Store, Truck, Wallet, X } from "lucide-react";
+import { Boxes, ChevronDown, CircleHelp, Home, KeyRound, LoaderCircle, Mail, Menu, Package, Settings, Store, Truck, Wallet, X } from "lucide-react";
 import { usePortalMessages } from "./LiveChatButton";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
@@ -34,17 +34,27 @@ const vendorItems = [
   { href: "/vendor/orders", labelKey: "nav.orders", icon: Boxes },
   { href: "/vendor/messages", labelKey: "nav.messages", icon: Mail },
   { href: "/vendor/finance", labelKey: "nav.finance", icon: Wallet },
-  { href: "/vendor/settings", labelKey: "nav.settings", icon: Settings },
-  { href: "/vendor/change-password", labelKey: "nav.changePassword", icon: KeyRound }
 ];
+
+function Pending() {
+  const {pending}=useLinkStatus();
+  return pending ? <LoaderCircle aria-label="Loading" className="ml-auto animate-spin" size={16}/> : null;
+}
 
 export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"; supportInbox?:boolean }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const [intent,setIntent] = useState("");
+  useEffect(()=>{
+    if (!intent || intent===pathname) return;
+    const timer = setTimeout(()=>router.prefetch(intent),120);
+    return ()=>clearTimeout(timer);
+  },[intent,pathname,router]);
   const { t } = useI18n();
   const items = role === "admin" ? adminItems.filter(item=>item.href!=="/admin/messages"||supportInbox) : vendorItems;
   const inboxPath=`/${role}/messages`;
   const [counts, setCounts] = useState<SidebarCounts>({ newProducts: 0, editRequests: 0, deleteRequests: 0 });
-  const { inbox, support, openChat } = usePortalMessages();
+  const { inbox, support } = usePortalMessages();
   const unread = inbox + (role === "admin" ? support : 0);
   const [expanded,setExpanded] = useState(false);
 
@@ -98,11 +108,14 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
               key={item.href}
               href={item.href}
               prefetch={false}
+              onMouseEnter={()=>{if(role==="vendor")setIntent(item.href);}}
+              onMouseLeave={()=>setIntent("")}
               onClick={()=>setExpanded(false)}
               className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stone-700 hover:bg-panel", active && "bg-[#e5efdf] font-semibold text-[#103f27] hover:bg-[#dcead5]")}
             >
               <Icon className="size-[18px] shrink-0" />
               <span>{t(item.labelKey as any)}</span>
+              {role==="vendor" && <Pending/>}
               {count > 0 && (
                 <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-semibold", item.href === inboxPath ? "bg-[#b91c1c] text-white" : "bg-slate-100 text-slate-700")}>
                   {count > 99 ? "99+" : count}
@@ -111,15 +124,20 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
             </Link>
           );
         })}
-        {role==="vendor" && <details open={pathname==="/vendor/help"} className="group border-t border-line pt-2 text-sm text-stone-700">
+        {role==="vendor" && <details open={pathname==="/vendor/help"||pathname==="/vendor/contact"} className="group border-t border-line pt-2 text-sm text-stone-700">
           <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 font-medium hover:bg-panel">
             <CircleHelp size={18}/>{t("help.liveChat")}<ChevronDown size={16} className="ml-auto group-open:rotate-180"/>
           </summary>
-          <Link href="/vendor/help" onClick={()=>setExpanded(false)} className="block rounded-lg py-2 pl-10 hover:bg-panel">{t("help.centre")}</Link>
-          <button onClick={()=>{setExpanded(false);openChat();}} className="flex w-full items-center gap-2 rounded-lg py-2 pl-10 text-left hover:bg-panel">
-            {t("help.contact")}{support>0 && <span className="rounded-full bg-red-700 px-2 text-xs text-white">{support}</span>}
-          </button>
+          {(["contact","help"] as const).map(page=>
+            <Link key={page} href={"/vendor/"+page} onClick={()=>setExpanded(false)}
+              className={cn("flex items-center rounded-lg py-2 pl-10 pr-3 hover:bg-panel",pathname==="/vendor/"+page && "bg-[#e5efdf] font-semibold text-[#103f27]")}>
+              {t(page==="contact"?"help.contact":"help.centre")}<Pending/>
+            </Link>)}
         </details>}
+        {role==="vendor"&&<Link href="/vendor/change-password" onClick={()=>setExpanded(false)}
+          className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stone-700 hover:bg-panel",pathname==="/vendor/change-password" && "bg-[#e5efdf] text-[#103f27]")}>
+          <KeyRound size={18}/>{t("nav.changePassword")}<Pending/>
+        </Link>}
       </nav>
       <LanguageSelect />
     </aside>

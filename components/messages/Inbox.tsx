@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Factory, Inbox as InboxIcon, MailPlus, MessageSquare, Search, Send, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 
@@ -109,6 +109,9 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
   const inputId=widget?"vendor-chat-body":"message-body";
   const [messages,setMessages]=useState<Msg[]>([]),[draft,setDraft]=useState(""),[busy,setBusy]=useState(false);
   const [error,err]=useState(""),[more,setMore]=useState(false),[rev,bump]=useState(0);
+  // Display one automatic notice in today's chat, without advancing either read cursor.
+  const today = new Date().toDateString();
+  const firstToday = widget && messages.find(m=>m.sender==="vendor" && new Date(m.created_at).toDateString()===today);
   const read=useRef(0), older=useRef(false),end=useRef<HTMLDivElement>(null),last=useRef(0);
   const change=useRef(onChange);change.current=onChange;
   useEffect(()=>{
@@ -139,11 +142,15 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr}:{side:S
     <div className={widget ? "min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#f9faf7] p-4" : side!=="buyer"||!onBack ? "min-h-0 flex-1 overflow-y-auto overscroll-contain p-4" : "h-[45vh] max-h-[55vh] min-h-56 flex-1 basis-auto overflow-y-auto p-4"}>
       {widget&&!more&&<div className="mb-4 mt-3 max-w-[90%] rounded-lg bg-[#e5eedf] p-3 text-sm leading-relaxed text-[#183c30]">{tr("chat.greeting")}</div>}
       {more&&<button onClick={previous} className="text-sm underline">{tr("inbox.earlier")}</button>}
-      {messages.map(m=><div key={m.id} className={"my-3 flex flex-col "+(m.sender===side?"items-end":"items-start")}>
+      {messages.map(m=><Fragment key={m.id}><div className={"my-3 flex flex-col "+(m.sender===side?"items-end":"items-start")}>
         <div className={"max-w-[90%] space-y-2 break-words rounded-lg p-3 "+(widget?(m.sender===side?"bg-[#124537] text-white":"bg-[#e5eedf]"):m.sender===side?"bg-emerald-50":"bg-panel")}>{m.product&&<ProductCard card={m.product}/>}
         <p className="whitespace-pre-wrap break-words text-sm">{m.body}</p></div>
         <time className="mt-1 text-xs text-slate-500" dateTime={m.created_at}>{new Date(m.created_at).toLocaleString()}</time>
-      </div>)}<div ref={end}/></div>
+      </div>
+        {firstToday && firstToday.id===m.id && <div className="my-3 max-w-[90%] rounded-lg bg-[#e5eedf] p-3 text-sm leading-relaxed text-[#183c30]">
+          <strong className="mb-1 block text-xs">{tr("chat.automatic")}</strong>{tr("chat.busy")}
+        </div>}
+      </Fragment>)}<div ref={end}/></div>
     <form className="space-y-2 border-t border-line p-4" onSubmit={async e=>{e.preventDefault();if(!draft.trim()||busy)return;setBusy(true);err("");
       try{await api(side,"send",{...target,body:draft.trim(),...(attachment?{product:attachment.handle}:{})},true);
         setDraft("");onRemove();onChange?.();bump(v=>v+1);

@@ -11,30 +11,11 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   const safeSort = ["title", "created_at", "price", "stock", "status"].includes(sort ?? "") ? String(sort) : "created_at";
   const safeDirection = direction === "asc" ? "asc" : "desc";
   const supabase = await createClient();
-  let query = supabase.from("vendor_products").select("*, product_variants(price)").eq("vendor_id", vendor.id).order(safeSort, { ascending: safeDirection === "asc" });
+  let query = supabase.from("vendor_products").select("id,title,price,sku,category,product_type,shopify_product_id,stock,status,created_at,has_variants,product_variants(price),product_change_requests(request_type,status)").eq("vendor_id", vendor.id).order(safeSort, { ascending: safeDirection === "asc" });
   if (["active", "update_pending", "delete_pending"].includes(activeStatus)) query = query.neq("status", "archived");
   if (["draft", "submitted", "approved", "rejected", "shopify_draft", "archived"].includes(activeStatus)) query = query.eq("status", activeStatus);
-  const { data } = await query;
-  const baseProducts = data ?? [];
-  const productIds = baseProducts.map((product) => product.id);
-  const { data: changeRequests } = productIds.length
-    ? await supabase
-        .from("product_change_requests")
-        .select("product_id,request_type,status")
-        .eq("vendor_id", vendor.id)
-        .eq("status", "pending")
-        .in("product_id", productIds)
-    : { data: [] };
-  const requestsByProduct = new Map<string, { request_type: string; status: string }[]>();
-  for (const request of changeRequests ?? []) {
-    const current = requestsByProduct.get(request.product_id) ?? [];
-    current.push({ request_type: request.request_type, status: request.status });
-    requestsByProduct.set(request.product_id, current);
-  }
-  const products = baseProducts.map((product) => ({
-    ...product,
-    product_change_requests: requestsByProduct.get(product.id) ?? []
-  }));
+  const { data } = await query.eq("product_change_requests.status","pending");
+  const products = data ?? [];
   return (
     <DashboardShell role="vendor" title="Products">
       <VendorProductsHeader activeStatus={activeStatus} sort={sort} direction={direction} />

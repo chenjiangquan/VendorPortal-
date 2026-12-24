@@ -1,14 +1,15 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 export type Role = "admin" | "vendor";
 
-export async function getSessionUser() {
+export const getSessionUser = cache(async () => {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) return null;
   return data.user;
-}
+});
 
 export async function getProfile() {
   const user = await getSessionUser();
@@ -34,10 +35,15 @@ export async function requireRole(role: Role) {
 }
 
 export async function requireVendor() {
-  const profile = await requireProfile();
-  if (profile.role !== "vendor") redirect("/admin");
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
   const supabase = await createClient();
-  const { data } = await supabase.from("vendors").select("*").eq("user_id", profile.id).single();
+  const [profile, {data}] = await Promise.all([
+    getProfile(),
+    supabase.from("vendors").select("id,status,company_name").eq("user_id",user.id).single()
+  ]);
+  if (!profile) redirect("/login");
+  if (profile.role !== "vendor") redirect("/admin");
   if (!data || data.status !== "active") redirect("/login?suspended=1");
   return { profile, vendor: data };
 }

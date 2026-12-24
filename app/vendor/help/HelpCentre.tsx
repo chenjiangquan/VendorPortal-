@@ -1,13 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, ChevronDown, MessageCircle } from "lucide-react";
-import { usePortalMessages } from "@/components/layout/LiveChatButton";
+import { ArrowRight, ChevronDown, Mail } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 
 export function HelpCentre() {
   const {t}=useI18n();
-  const {openChat}=usePortalMessages();
   const topics=[
     ["help.products","help.submit","product.addProduct","/vendor/products/new"],
     ["help.edits","product.changeRequestsHelp","nav.products","/vendor/products"],
@@ -25,6 +23,6 @@ export function HelpCentre() {
         <Link href={href} className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-800">{t(link)}<ArrowRight size={16}/></Link>
       </details>)}
     </section>
-    <button className="mt-6 flex items-center gap-2 rounded-md bg-[#103f27] px-4 py-3 text-white" onClick={openChat}><MessageCircle size={18}/>{t("help.contact")}</button>
+    <Link className="mt-6 inline-flex items-center gap-2 rounded-md bg-[#103f27] px-4 py-3 text-white" href="/vendor/contact"><Mail size={18}/>{t("help.contact")}</Link>
   </div>;
 }
