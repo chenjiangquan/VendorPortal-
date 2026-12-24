@@ -43,7 +43,9 @@ async function image(entry: JSZip.JSZipObject, compress: boolean) {
       const context = canvas.getContext("2d");
       if (context) {
         context.drawImage(bitmap, 0, 0);
-        const smaller = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.95));
+        const smaller = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, "image/webp", 0.95),
+        );
         if (smaller?.type === "image/webp" && smaller.size < blob.size && smaller.size <= 8 * 1024 * 1024)
           return { blob: smaller, ext: "webp" };
       }
@@ -137,7 +139,8 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
               body: JSON.stringify({ productIds: [id] }),
             });
             const info = await response.json();
-            if (!info.successCount) throw Error(info.failedItems?.[0]?.error || info.error || "Submission failed");
+            if (!info.successCount)
+              throw Error(info.failedItems?.[0]?.error || info.error || "Submission failed");
             g.saved = t("product.filterSubmitted");
           }
         } catch (e) {
@@ -161,14 +164,42 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
         <summary className="cursor-pointer font-semibold text-emerald-900">
           {tr("Image guide: ZIP folders or image links", "图片导入教程：ZIP 文件夹或图片链接")}
         </summary>
+        <p className="mt-3">
+          {tr(
+            "A001 is a Group ID, not the product name. These three sizes share one set of images.",
+            "A001 是自定义分组编号，不是产品名称。下表中同款沙发的三个尺寸共用一组图片，只需上传一次。",
+          )}
+        </p>
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full whitespace-nowrap bg-white text-left text-xs [&_td]:p-2 [&_th]:p-2">
+            <thead>
+              <tr>
+                <th>Group ID</th>
+                <th>Title</th>
+                <th>SKU</th>
+                <th>Size</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[180, 200, 220].map((size) => (
+                <tr key={size} className="border-t border-line">
+                  <td>A001</td>
+                  <td>Linen Sofa</td>
+                  <td>SOFA-{size}</td>
+                  <td>{size}cm</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <div className="mt-3 grid gap-5 sm:grid-cols-2">
           <div>
             <strong>{tr("Option 1 · ZIP", "方式一 · ZIP 压缩包")}</strong>
             <ol className="list-decimal space-y-1 pl-5">
               <li>
                 {tr(
-                  "Give each product a Group ID in Excel. Use the same ID for all its variants.",
-                  "在 Excel 填写 Group ID，同一产品的不同规格使用同一个编号。",
+                  "Repeat Group ID and Title for each size, with a different SKU. Use A002 for another product.",
+                  "同款每个尺寸一行，Group ID 和 Title 相同，SKU 不同。另一款产品换用 A002。",
                 )}
               </li>
               <li>
@@ -185,7 +216,9 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
               </li>
             </ol>
             <pre className="mt-2 rounded bg-white p-2 text-xs">
-              Images.zip{"\n"} A001/01.jpg{"\n"} A001/02.jpg{"\n"} A002/01.jpg
+              {
+                "Images.zip\n├─ A001\n│  ├─ 01.jpg\n│  ├─ 02.jpg\n│  └─ 03.jpg\n└─ A002\n   ├─ 01.jpg\n   └─ 02.jpg"
+              }
             </pre>
           </div>
           <div>
@@ -198,8 +231,8 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
             </p>
             <p className="mt-2">
               {tr(
-                "Use one method per product. Check the image count in Preview before saving.",
-                "每个产品建议只用一种方式，保存前检查预览里的图片数量。",
+                "For shared photos, enter links only on the first row of the group. Leave the other variants’ image cells blank. Use either links or ZIP per product and preview the image count.",
+                "共用图片时，只在同组第一行填写图片链接，其他规格的图片列留空。每款产品选直链或 ZIP 其中一种，保存前预览图片数量。",
               )}
             </p>
             <p className="mt-2 text-xs text-slate-600">
@@ -217,17 +250,40 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
           void preview(new FormData(e.currentTarget));
         }}
         onChange={() => setGroups([])}
-        className="flex flex-wrap items-end gap-4 border-y border-line bg-white p-4"
+        className="grid gap-3 sm:grid-cols-2"
       >
-        <label className="min-w-0 font-semibold">
-          Excel (.xlsx)
-          <input className="mt-2 block w-full font-normal" name="sheet" type="file" required accept=".xlsx" />
+        <label className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-white p-4 font-semibold focus-within:border-emerald-700">
+          {tr("Product Excel (.xlsx) · Required", "产品 Excel (.xlsx) · 必填")}
+          <span className="mb-1 text-xs font-normal leading-5 text-slate-600">
+            {tr(
+              "A001 is an example Group ID you choose, not the product name. Enter the name in Title. Use the same Group ID and a unique SKU for each variant.",
+              "A001 是自定义的产品分组编号（Group ID）示例，不是产品名称。名称填在 Title 列。同款各规格使用相同编号、不同 SKU。",
+            )}
+          </span>
+          <input
+            className="mt-auto w-full font-normal file:mr-2 file:cursor-pointer file:rounded file:bg-slate-100 file:px-3 file:py-2"
+            name="sheet"
+            type="file"
+            required
+            accept=".xlsx"
+          />
         </label>
-        <label className="min-w-0 font-semibold">
-          {tr("Images", "图片")} ZIP · Group ID/01.jpg
-          <input className="mt-2 block w-full font-normal" name="images" type="file" accept=".zip" />
+        <label className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-white p-4 font-semibold focus-within:border-emerald-700">
+          {tr("Image ZIP · Optional with image links", "图片 ZIP · 已填图片直链可不传")}
+          <span className="mb-1 text-xs font-normal leading-5 text-slate-600">
+            {tr(
+              "Use one folder per Group ID. Add A001/01.jpg, A001/02.jpg, etc. just once. All colours and sizes in A001 share these photos.",
+              "每个 Group ID 建一个文件夹。图片只放一次，如 A001/01.jpg、A001/02.jpg。A001 下所有颜色和尺寸自动共用这组图片。",
+            )}
+          </span>
+          <input
+            className="mt-auto w-full font-normal file:mr-2 file:cursor-pointer file:rounded file:bg-slate-100 file:px-3 file:py-2"
+            name="images"
+            type="file"
+            accept=".zip"
+          />
         </label>
-        <button className={btn} type="submit">
+        <button className={`${btn} justify-self-end sm:col-span-2`} type="submit">
           {tr("Preview", "预览")}
         </button>
       </form>
@@ -274,11 +330,13 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
             <table className="w-full text-left">
               <thead>
                 <tr>
-                  {["Group ID", t("nav.products"), "SKUs", tr("Images", "图片"), t("product.status")].map((h) => (
-                    <th className="p-3" key={h}>
-                      {h}
-                    </th>
-                  ))}
+                  {["Group ID", t("nav.products"), "SKUs", tr("Images", "图片"), t("product.status")].map(
+                    (h) => (
+                      <th className="p-3" key={h}>
+                        {h}
+                      </th>
+                    ),
+                  )}
                 </tr>
               </thead>
               <tbody>

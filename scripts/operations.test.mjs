@@ -86,6 +86,7 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
       "005_product_description_and_variants",
       "011_make_product_price_nullable_for_variants",
       "015_operations",
+      "016_order_assignment",
     ]) {
       await db.exec(
         readFileSync("supabase/migrations/" + name + ".sql", "utf8").replace(
@@ -126,10 +127,66 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     await assert.rejects(create());
     const pay = () => one("select finish_payout($1,$2,'bank-1')", [b.id, vendor.id]);
     await pay();
+    await one("insert into vendors(id,company_name,email) values($1,'B','b@example.org')", [second.id]);
+    async function adminSync(source, move, destination, snapshot) {
+      const before =
+        snapshot ??
+        (
+          await one(
+            "select jsonb_object_agg(id::text,updated_at) state from vendor_orders where shopify_order_gid=$1",
+            [source.id],
+          )
+        ).state ??
+        {};
+      const owners = new Map(
+        (await db.query("select line_id,assigned from order_exceptions where gid=$1", [source.id])).rows.map(
+          (r) => [r.line_id, r.assigned],
+        ),
+      );
+      if (move) owners.set(move, destination.id);
+      const payload = splitOrder(source, [vendor, { ...second, commission_rate: 10 }], owners);
+      return one("select admin_apply_order($1,$2,$3,$4,$5)", [
+        JSON.stringify(payload),
+        JSON.stringify(before),
+        vendor.id,
+        move,
+        destination?.id,
+      ]);
+    }
+    await assert.rejects(adminSync(order, "a", second), /locked/);
     await assert.rejects(pay());
     await assert.rejects(create());
     await apply("REFUNDED", null, "0");
     assert.equal(Number((await one("select balance from settlement_rows")).balance), -85.5);
+    const other = {
+      ...order,
+      id: "gid://shopify/Order/2",
+      legacyResourceId: "2",
+      lines: [
+        { ...line, id: "x" },
+        { ...line, id: "y" },
+      ],
+    };
+    const mailCount = async () => Number((await one("select count(*) n from order_mail")).n);
+    const prior = await mailCount();
+    await adminSync(other);
+    assert.equal(await mailCount(), prior);
+    await assert.rejects(adminSync(other, "x", second, {}), /Order changed/);
+    await adminSync(other, "x", second);
+    const totals = async () =>
+      (
+        await db.query(
+          "select vendor_subtotal::float amount, commission_amount::float fee from vendor_orders where shopify_order_id='2' order by fee",
+        )
+      ).rows;
+    assert.deepEqual(await totals(), [
+      { amount: 90, fee: 4.5 },
+      { amount: 90, fee: 9 },
+    ]);
+    await adminSync(other, "y", second);
+    await adminSync(other);
+    assert.deepEqual(await totals(), [{ amount: 180, fee: 18 }]);
+    assert.equal((await one("select count(*)::int n from order_assignment_log")).n, 2);
   } finally {
     await db.close();
   }

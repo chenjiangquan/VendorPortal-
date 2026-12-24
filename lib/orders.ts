@@ -46,7 +46,9 @@ export async function enqueue(gid: string) {
     .throwOnError();
 }
 
-async function processJob(gid: string, revision: string) {
+type Assignment = { line: string; target: string; previous: string | null };
+
+async function prepareOrder(gid: string, move?: Assignment) {
   const db = createAdminClient();
   const { order } = await shopifyGraphQL<{ order: SourceOrder }>(header, { id: gid });
   if (!order) throw Error("Order inaccessible");
@@ -74,15 +76,60 @@ async function processJob(gid: string, revision: string) {
     db.from("order_exceptions").select("line_id,assigned").eq("gid", gid).throwOnError(),
     db
       .from("vendor_orders")
-      .select("vendor_id,vendor_order_items(shopify_line_item_id)")
+      .select("id,updated_at,vendor_id,vendor_order_items(shopify_line_item_id)")
       .eq("shopify_order_gid", gid)
       .throwOnError(),
   ]);
   const owners = new Map<string, string>();
   for (const v of previous.data)
     for (const row of v.vendor_order_items) owners.set(row.shopify_line_item_id, v.vendor_id);
+  if (move && (owners.get(move.line) ?? null) !== move.previous)
+    throw Error("Assignment changed. Refresh and retry.");
   for (const row of assigned.data) if (row.assigned) owners.set(row.line_id, row.assigned);
+  if (move) owners.set(move.line, move.target);
   const doc = splitOrder(order, vendors.data, owners);
+  return { doc, snapshot: Object.fromEntries(previous.data.map((v) => [v.id, v.updated_at])) };
+}
+
+export async function applyAdminOrder(gid: string, actor: string, move?: Assignment) {
+  const { doc, snapshot } = await prepareOrder(gid, move);
+  const { error } = await createAdminClient().rpc("admin_apply_order", {
+    doc,
+    snapshot,
+    actor,
+    change_line: move?.line ?? null,
+    target: move?.target ?? null,
+  });
+  if (error) throw Error(error.code === "PGRST202" ? "Apply database migration 016 first." : error.message);
+  if (move) await sendMail();
+  return doc.unmatched.length;
+}
+
+export async function historyPage(after: string | null, actor: string) {
+  const { orders, currentAppInstallation } = await shopifyGraphQL<{
+    orders: Page<{ id: string }>;
+    currentAppInstallation: { accessScopes: { handle: string }[] };
+  }>(
+    `query History($after:String){
+    currentAppInstallation { accessScopes { handle } }
+    orders(first:3,after:$after,sortKey:ID){nodes{id} ${info}}
+  }`,
+    { after },
+  );
+  if (!currentAppInstallation.accessScopes.some((s) => s.handle === "read_all_orders"))
+    throw Error("Shopify read_all_orders permission required.");
+  let unmatched = 0;
+  for (const { id } of orders.nodes) unmatched += await applyAdminOrder(id, actor);
+  return {
+    checked: orders.nodes.length,
+    unmatched,
+    next: orders.pageInfo.hasNextPage ? orders.pageInfo.endCursor : null,
+  };
+}
+
+async function processJob(gid: string, revision: string) {
+  const db = createAdminClient();
+  const { doc } = await prepareOrder(gid);
   await db.rpc("apply_order", { doc: { ...doc, revision } }).throwOnError();
   await db.from("order_jobs").delete().eq("gid", gid).eq("revision", revision).throwOnError();
   return doc.parts.length;
@@ -142,7 +189,8 @@ async function sendMail() {
         from = process.env.MESSAGE_EMAIL_FROM;
       if (!key || !from || !to) throw Error("Missing email configuration");
       const link = portalOrigin() + m.path;
-      const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+      const escape = (s: string) =>
+        s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
       const result = await fetch("https://api.resend.com/emails", {
         method: "POST",
         signal: AbortSignal.timeout(5000),
