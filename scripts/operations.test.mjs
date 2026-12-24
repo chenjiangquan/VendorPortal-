@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { splitOrder } from "../lib/order-split.ts";
-import { headers, parseProducts } from "../lib/product-import.ts";
+import { headers, parseProducts, productExample } from "../lib/product-import.ts";
 
 const money = (amount) => ({ shopMoney: { currencyCode: "GBP", amount: String(amount) } });
 const vendor = { id: crypto.randomUUID(), shopify_vendor_name: "A", commission_rate: 5 };
@@ -69,6 +69,17 @@ function group(sku = "B") {
     [],
   )[0];
 }
+test("template example is optional, position independent and excluded from the product limit", () => {
+  const parse = (...rows) => parseProducts([headers, ...rows], ["G/01.jpg"], []);
+  assert.deepEqual(parse(productExample), []);
+  assert.deepEqual(parse(productExample, row), parse(row));
+  assert.deepEqual(parse(row, [...productExample, "", ""]), parse(row));
+  assert.equal(parse([...productExample.slice(0, 3), "MY-SKU", ...productExample.slice(4)])[0].product.sku, "MY-SKU");
+  assert.match(parse(productExample, [...row.slice(0, 3), "", ...row.slice(4)])[0].errors[0], /^3: SKU/);
+  const full = Array.from({ length: 1000 }, (_, i) => [String(i), ...row.slice(1)]);
+  assert.equal(parse(productExample, ...full).length, 1000);
+  assert.throws(() => parse(row, ...full), /1,000/);
+});
 test("bulk import groups variants and rejects duplicate SKUs", () => {
   assert.deepEqual(group().paths, ["G/2.jpg", "G/10.jpg"]);
   assert.equal(group().product.variants.length, 2);

@@ -5,7 +5,7 @@ import { Download } from "lucide-react";
 import type JSZip from "jszip";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
-import { headers, parseProducts } from "@/lib/product-import";
+import { headers, parseProducts, productExample } from "@/lib/product-import";
 import { download, readSheet } from "@/lib/workbook";
 import { createClient } from "@/lib/supabase/client";
 
@@ -77,7 +77,7 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
       const file = data.get("images") as File;
       if (file.size > 250 * 1024 * 1024) throw Error("ZIP > 250 MB");
       const archive = file.size ? await (await import("jszip")).default.loadAsync(file) : undefined;
-      const sheet = await readSheet(data.get("sheet") as File);
+      const sheet = await readSheet(data.get("sheet") as File, 1002);
       const db = createClient(),
         skus: string[] = [];
       for (const table of ["vendor_products", "product_variants"]) {
@@ -94,7 +94,7 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
         }
       }
       const result = parseProducts(sheet, Object.keys(archive?.files || {}), skus);
-      if (!result.length) throw Error("Empty sheet");
+      if (!result.length) throw Error(tr("Add at least one product below the example.", "请在示例行下方添加至少一个产品。"));
       setZip(archive);
       setGroups(result);
     } catch (e) {
@@ -156,10 +156,16 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
   }
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-5 text-sm">
-      <button className={btn} onClick={() => download("DSH-products", [headers])}>
+      <button className={btn} onClick={() => download("DSH-products", [headers], productExample)}>
         <Download size={16} />
         {tr("Excel template", "下载 Excel 模板")}
       </button>
+      <p className="text-sm text-slate-600">
+        {tr(
+          "Row 2 is an example. Leave it unchanged and start on row 3, or delete it. The unchanged example is skipped.",
+          "第 2 行是示例，保留原样会自动跳过。请从第 3 行开始填写，也可以先删除示例行。",
+        )}
+      </p>
       <details className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-4 leading-relaxed">
         <summary className="cursor-pointer font-semibold text-emerald-900">
           {tr("Image guide: ZIP folders or image links", "图片导入教程：ZIP 文件夹或图片链接")}

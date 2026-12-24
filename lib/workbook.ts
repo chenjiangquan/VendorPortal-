@@ -1,11 +1,21 @@
 type Cell = string | number;
-export async function download(name: string, rows: Cell[][]) {
+export async function download(name: string, rows: Cell[][], example?: string[]) {
   const { Workbook } = await import("exceljs");
   const book = new Workbook();
   const sheet = book.addWorksheet("DSH");
   sheet.addRows(rows);
-  sheet.columns.forEach((c) => {
-    c.width = 22;
+  if (example) {
+    const row = sheet.addRow(example);
+    row.height = 42;
+    row.eachCell({ includeEmpty: true }, (cell) => {
+      cell.font = { italic: true, color: { argb: "FF18563C" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE6F4EB" } };
+      cell.alignment = { wrapText: true, vertical: "middle" };
+    });
+    row.getCell(1).note = "Example only. Leave this row unchanged or delete it. Start entering products on row 3.";
+  }
+  sheet.columns.forEach((c, i) => {
+    c.width = example && rows[0][i] === "Overview" ? 42 : 22;
   });
   sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   sheet.getRow(1).eachCell((c) => {
@@ -20,13 +30,13 @@ export async function download(name: string, rows: Cell[][]) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export async function readSheet(file: File) {
+export async function readSheet(file: File, maxRows = 1001) {
   if (file.size > 5_000_000) throw Error("Maximum workbook size: 5 MB");
   const { Workbook } = await import("exceljs");
   const book = new Workbook();
   await book.xlsx.load(await file.arrayBuffer());
   const sheet = book.worksheets[0];
-  if (!sheet || sheet.rowCount > 1001 || sheet.columnCount > 60)
+  if (!sheet || sheet.rowCount > maxRows || sheet.columnCount > 60)
     throw Error("Invalid sheet or more than 1,000 rows");
   return Array.from({ length: sheet.rowCount }, (_, i) =>
     Array.from({ length: sheet.columnCount }, (_, j) => {

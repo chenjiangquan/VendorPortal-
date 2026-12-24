@@ -14,14 +14,25 @@ export const headers = [
   "Overview",
   ...Array.from({ length: 12 }, (_, i) => "Image " + (i + 1)),
 ];
+export const productExample = [
+  "EXAMPLE", "Linen Sofa", "Sofas", "SOFA-180-BEIGE", "Beige", "180cm", "Linen", "Partial Assembly",
+  "499", "599", "10", "45kg", "Soft linen upholstery | Solid wood frame | Removable cushions",
+  "https://example.com/sofa/01.jpg", "https://example.com/sofa/02.jpg",
+];
+
 export function parseProducts(sheet: string[][], files: string[], existing: string[]) {
   const [columns, ...rows] = sheet;
   if (!columns || headers.some((h, i) => columns[i] !== h)) throw Error("Use the DSH template");
   const groups = new Map<string, number[]>(),
     counts = new Map<string, number>();
+  let productRows = 0;
   for (const sku of existing) counts.set(sku.trim().toLowerCase(), 1);
   rows.forEach((r, i) => {
     if (!r.some(Boolean)) return;
+    // Match the example itself, not its position, so sorting and deleting it are safe.
+    if (productExample.every((value, j) => r[j] === value) && !r.slice(productExample.length).some(Boolean))
+      return;
+    if (++productRows > 1000) throw Error("Maximum 1,000 product rows");
     const key = r[0] || "#" + (i + 2),
       sku = r[3].toLowerCase();
     counts.set(sku, (counts.get(sku) || 0) + 1);
