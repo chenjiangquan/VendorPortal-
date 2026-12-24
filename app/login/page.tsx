@@ -48,6 +48,9 @@ function LoginForm() {
       toast.error(t(loginErrorKey(result.error)));
       return;
     }
+    if (formData.has("rememberPassword")) {
+      void savePassword(credentials);
+    }
     toast.success(t("login.success"));
     const search = new URLSearchParams(window.location.search);
     const support=search.get("supportInbox");
@@ -97,6 +100,10 @@ function LoginForm() {
                   {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                 </button>
               </div>
+              <label className="mt-4 flex w-fit cursor-pointer items-center gap-2 text-sm font-medium">
+                <input type="checkbox" name="rememberPassword" disabled={loading} className="focus-ring size-4 accent-[#103f27]" />
+                {t("login.rememberPassword")}
+              </label>
             </div>
           </div>
           <button type="submit" disabled={!ready || loading} className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-[#103f27] px-4 py-3 text-white hover:bg-[#0a301c] disabled:opacity-60 lg:mt-8 xl:min-h-14">
@@ -111,6 +118,18 @@ function LoginForm() {
       <footer className="px-4 pb-6 text-center text-sm text-stone-500 md:col-start-2 md:row-start-3 md:pb-10 md:pt-6">&copy; Direct Source Home</footer>
     </main>
   );
+}
+
+async function savePassword({ email, password }: { email: string; password: string }) {
+  const { PasswordCredential } = window as Window & {
+    PasswordCredential?: new (data: { id: string; password: string }) => Credential;
+  };
+  if (!PasswordCredential || !navigator.credentials?.store) return;
+  try {
+    await navigator.credentials.store(new PasswordCredential({ id: email, password }));
+  } catch {
+    // Declining a browser save prompt must not interrupt sign-in.
+  }
 }
 
 function loginErrorKey(message: string) {
