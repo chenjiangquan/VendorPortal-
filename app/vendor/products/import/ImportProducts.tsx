@@ -55,12 +55,16 @@ async function image(entry: JSZip.JSZipObject, compress: boolean) {
   return { blob, ext };
 }
 
-export function ImportProducts({ vendor }: { vendor: string }) {
+export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (value: boolean) => void }) {
   const { language, t } = useI18n();
   const tr = (a: string, b: string) => (language === "zh" ? b : a);
   const [groups, setGroups] = useState<Group[]>([]),
     [zip, setZip] = useState<JSZip>(),
-    [busy, setBusy] = useState(false);
+    [busy, setWorking] = useState(false);
+  function setBusy(value: boolean) {
+    setWorking(value);
+    onBusy?.(value);
+  }
   const [compress, setCompress] = useState(false);
   const ready = groups.filter((g) => !g.errors.length && !g.saved);
   const errors = groups.flatMap((g) => g.errors.map((e) => [g.group, e]));
@@ -153,6 +157,60 @@ export function ImportProducts({ vendor }: { vendor: string }) {
         <Download size={16} />
         {tr("Excel template", "下载 Excel 模板")}
       </button>
+      <details className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-4 leading-relaxed">
+        <summary className="cursor-pointer font-semibold text-emerald-900">
+          {tr("Image guide: ZIP folders or image links", "图片导入教程：ZIP 文件夹或图片链接")}
+        </summary>
+        <div className="mt-3 grid gap-5 sm:grid-cols-2">
+          <div>
+            <strong>{tr("Option 1 · ZIP", "方式一 · ZIP 压缩包")}</strong>
+            <ol className="list-decimal space-y-1 pl-5">
+              <li>
+                {tr(
+                  "Give each product a Group ID in Excel. Use the same ID for all its variants.",
+                  "在 Excel 填写 Group ID，同一产品的不同规格使用同一个编号。",
+                )}
+              </li>
+              <li>
+                {tr(
+                  "Name each folder exactly like its Group ID. Put the cover image first.",
+                  "用完全一致的编号命名文件夹，首图命名为 01.jpg，其余按顺序编号。",
+                )}
+              </li>
+              <li>
+                {tr(
+                  "Zip the folders together and select the ZIP alongside the workbook.",
+                  "将各文件夹一起压缩成一个 ZIP，与 Excel 一起选择，再点预览。",
+                )}
+              </li>
+            </ol>
+            <pre className="mt-2 rounded bg-white p-2 text-xs">
+              Images.zip{"\n"} A001/01.jpg{"\n"} A001/02.jpg{"\n"} A002/01.jpg
+            </pre>
+          </div>
+          <div>
+            <strong>{tr("Option 2 · URLs", "方式二 · 图片直链")}</strong>
+            <p>
+              {tr(
+                "Paste public HTTPS image links into Image 1 to Image 12. Image 1 is the cover. Do not embed pictures or paste sharing pages.",
+                "在 Image 1 至 Image 12 填写无需登录的 HTTPS 图片直链，Image 1 是首图。不要直接粘贴图片或网盘分享页。",
+              )}
+            </p>
+            <p className="mt-2">
+              {tr(
+                "Use one method per product. Check the image count in Preview before saving.",
+                "每个产品建议只用一种方式，保存前检查预览里的图片数量。",
+              )}
+            </p>
+            <p className="mt-2 text-xs text-slate-600">
+              {tr(
+                "1–12 images per product · JPG, PNG, WebP · 8 MB per uploaded file · 250 MB per ZIP",
+                "每个产品 1–12 张 · JPG、PNG、WebP · 上传时每张不超过 8 MB · ZIP 不超过 250 MB",
+              )}
+            </p>
+          </div>
+        </div>
+      </details>
       <form
         onSubmit={(e) => {
           e.preventDefault();

@@ -106,7 +106,7 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
               <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 font-medium hover:bg-panel">
                 <Package size={18}/>{t("nav.products")}<ChevronDown size={16} className="ml-auto group-open:rotate-180"/>
               </summary>
-              {([["","product.filterAll"],["/inventory","nav.inventory"],["/import","nav.import"]] as const).map(([path,label])=>
+              {([["","nav.upload"],["/inventory","nav.inventory"]] as const).map(([path,label])=>
                 <Link key={path} href={item.href+path} prefetch={false} onClick={()=>setExpanded(false)}
                   className={cn("flex items-center gap-2 rounded-lg py-2 pl-10 pr-3 hover:bg-panel",pathname===item.href+path&&"bg-[#e5efdf] font-semibold text-[#103f27]")}>
                   {t(label)}<Pending/>

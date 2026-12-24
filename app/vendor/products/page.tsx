@@ -20,7 +20,7 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   const products = data ?? [];
   return (
     <DashboardShell role="vendor" title="Products">
-      <VendorProductsHeader activeStatus={activeStatus} sort={sort} direction={direction} />
+      <VendorProductsHeader vendor={vendor.id} activeStatus={activeStatus} sort={sort} direction={direction} />
       <VendorProductsTable products={products as any} status={activeStatus} sort={sort} direction={direction} />
     </DashboardShell>
   );

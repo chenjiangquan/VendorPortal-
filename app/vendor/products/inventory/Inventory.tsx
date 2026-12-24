@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Check } from "lucide-react";
 import { toast } from "sonner";
 import { download, readSheet } from "@/lib/workbook";
 import { useI18n } from "@/lib/i18n";
@@ -52,15 +52,19 @@ export function Inventory() {
   useEffect(() => {
     void refresh();
   }, []);
-  async function save() {
-    if (!confirm(tr("Update Shopify inventory", "更新 Shopify 库存") + " (" + changed.length + ")?")) return;
+  async function save(values: Record<string, number>) {
+    const changed = rows.filter((r) => values[r.id] !== undefined && values[r.id] !== r.stock);
+    if (!changed.length) {
+      toast.info(tr("No stock changes", "没有库存变化"));
+      return;
+    }
     setBusy(true);
     const errors: string[] = [];
     try {
       for (let i = 0; i < changed.length; i += 10) {
         const changes = changed
           .slice(i, i + 10)
-          .map((r) => ({ id: r.id, productId: r.productId, item: r.item, before: r.stock, stock: edits[r.id] }));
+          .map((r) => ({ id: r.id, productId: r.productId, item: r.item, before: r.stock, stock: values[r.id] }));
         const res = await fetch(url, {
           method: "POST",
           body: JSON.stringify({ location: data?.location.locationId, changes }),
@@ -105,7 +109,7 @@ export function Inventory() {
           throw Error("Check row " + (i + 2));
         draft[row.id] = Number(next);
       }
-      setEdits(draft);
+      await save(draft);
     } catch (e) {
       toast.error(String(e));
     } finally {
@@ -132,9 +136,10 @@ export function Inventory() {
         >
           {tr("Export Excel", "导出 Excel")}
         </button>
-        <label className={button + " cursor-pointer"}>
+        <label className={button + (changed.length || !data ? " opacity-50" : " cursor-pointer")}>
           {tr("Import Excel", "导入 Excel")}
           <input
+            disabled={!!changed.length || !data}
             hidden
             type="file"
             accept=".xlsx"
@@ -144,13 +149,15 @@ export function Inventory() {
             }}
           />
         </label>
-        <button
-          disabled={!changed.length}
-          className="rounded-md bg-[#103f27] px-4 py-2 text-white disabled:opacity-50"
-          onClick={save}
-        >
-          {tr("Update Shopify", "同步到 Shopify")} ({changed.length})
-        </button>
+        {changed.length > 0 && (
+          <button
+            className="flex items-center gap-2 rounded-md bg-[#103f27] px-4 py-2 text-white"
+            onClick={() => save(edits)}
+          >
+            <Check size={16} />
+            {tr("Save edits", "保存修改")} ({changed.length})
+          </button>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         {labels.map((l, i) => (
@@ -163,6 +170,12 @@ export function Inventory() {
           </button>
         ))}
       </div>
+      <p className="text-xs text-slate-600">
+        {tr(
+          "Import applies New Stock to Shopify immediately. Blank cells are skipped.",
+          "导入后会立即将 New Stock 同步至 Shopify，留空的行不会更新。",
+        )}
+      </p>
       <input
         type="search"
         placeholder={tr("Product or SKU", "搜索产品或 SKU")}

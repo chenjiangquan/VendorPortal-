@@ -25,6 +25,13 @@ export async function POST(request: Request) {
   }
   p.product_type = p.product_type || inferProductType(p.title, p.category);
   const { data, error } = await db.rpc("import_draft", { factory: ctx.vendor.id, doc: p });
+  // Before migration 015, use the existing vendor-scoped draft endpoint.
+  if (error?.code === "PGRST202") {
+    const { POST: saveDraft } = await import("../products/route");
+    const result = await saveDraft(new Request(request.url, { method: "POST", body: JSON.stringify(p) }));
+    if (!result.ok) return new Response("Check your drafts before retrying", { status: 502 });
+    return Response.json({ id: (await result.json()).product.id });
+  }
   if (error)
     return new Response(error.message === "Duplicate SKU" ? "Duplicate SKU" : "Draft not saved", { status: 409 });
   return Response.json({ id: data });

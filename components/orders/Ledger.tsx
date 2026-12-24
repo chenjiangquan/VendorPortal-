@@ -34,7 +34,22 @@ export async function Ledger({ vendor }: { vendor?: string }) {
             .then((r) => r.data),
     ]);
     return <SettlementTable rows={rows} batches={batches} vendors={vendors ?? []} vendor={vendor} />;
-  } catch {
-    return <p role="alert">Settlement data unavailable. Check migration 015.</p>;
+  } catch (error) {
+    if ((error as { code?: string })?.code !== "PGRST205") return <p role="alert">Settlement data unavailable.</p>;
+    const [orders, vendors] = await Promise.all([
+      all(
+        "vendor_orders",
+        "id,vendor_id,currency,shopify_order_name,ordered_at,vendor_subtotal,commission_amount,payout_amount,financial_status,status",
+      ),
+      vendor
+        ? []
+        : db
+            .from("vendors")
+            .select("id,company_name")
+            .order("company_name")
+            .throwOnError()
+            .then((r) => r.data),
+    ]);
+    return <SettlementTable rows={orders} batches={[]} vendors={vendors ?? []} vendor={vendor} legacy />;
   }
 }
