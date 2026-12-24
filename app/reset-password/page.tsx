@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { toast } from "sonner";
-import { createClient } from "@/lib/supabase/client";
+import { createClient } from "@supabase/supabase-js";
+import { createBrowserClient } from "@supabase/ssr";
 
 export default function ResetPasswordPage() {
   return (
@@ -16,7 +17,26 @@ export default function ResetPasswordPage() {
 
 function ResetPasswordForm() {
   const router = useRouter();
+  const recovery = useRef<ReturnType<typeof createClient>["auth"] | null>(null);
   const [loading, setLoading] = useState(false);
+
+  async function recoveryAuth() {
+    if (recovery.current) return recovery.current;
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+    const code = new URLSearchParams(window.location.search).get("code");
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    // Only use the recovery session, never an existing portal login.
+    if (code) {
+      const { auth } = createBrowserClient(url, key, { isSingleton: false, auth: { detectSessionInUrl: false } });
+      if ((await auth.exchangeCodeForSession(code)).data.session) recovery.current = auth;
+    } else if (hash.get("type") === "recovery") {
+      // Admin-triggered emails have no PKCE verifier on the vendor's device.
+      const { auth } = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+      if ((await auth.getSession()).data.session) recovery.current = auth;
+    }
+    return recovery.current;
+  }
 
   async function submit(formData: FormData) {
     const newPassword = String(formData.get("newPassword") ?? "");
@@ -32,8 +52,13 @@ function ResetPasswordForm() {
     }
 
     setLoading(true);
-    const supabase = createClient();
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    const auth = await recoveryAuth();
+    if (!auth) {
+      setLoading(false);
+      toast.error("This reset link is invalid or expired. Please request a new one.");
+      return;
+    }
+    const { error } = await auth.updateUser({ password: newPassword });
     setLoading(false);
 
     if (error) {

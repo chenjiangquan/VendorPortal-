@@ -10,8 +10,6 @@ const FILTERS = [
   ["approved", "product.filterApproved"],
   ["rejected", "product.filterRejected"],
   ["shopify_draft", "product.filterLive"],
-  ["update_pending", "product.filterUpdatePending"],
-  ["delete_pending", "product.filterDeletePending"],
   ["archived", "product.filterArchived"]
 ] as const;
 

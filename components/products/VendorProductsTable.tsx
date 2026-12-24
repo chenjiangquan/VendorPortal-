@@ -27,13 +27,11 @@ type VendorProductRow = {
 
 export function VendorProductsTable({
   products,
-  requestFilter,
   status,
   sort,
   direction
 }: {
   products: VendorProductRow[];
-  requestFilter?: "edit" | "delete";
   status?: string;
   sort?: string;
   direction?: string;
@@ -54,12 +52,10 @@ export function VendorProductsTable({
   const filteredProducts = useMemo(() => {
     const term = debouncedSearch.trim().toLowerCase();
     return products.filter((product) => {
-      const pending = product.product_change_requests?.filter((request) => request.status === "pending") ?? [];
-      if (requestFilter && !pending.some((request) => request.request_type === requestFilter)) return false;
       if (!term) return true;
       return [product.title, product.sku, product.category, product.product_type, product.shopify_product_id].some((value) => String(value ?? "").toLowerCase().includes(term));
     });
-  }, [products, requestFilter, debouncedSearch]);
+  }, [products, debouncedSearch]);
   const selectableIds = filteredProducts.filter((product) => product.status !== "archived").map((product) => product.id);
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.includes(id));
   const selectedProducts = useMemo(() => products.filter((product) => selectedIds.includes(product.id)), [products, selectedIds]);

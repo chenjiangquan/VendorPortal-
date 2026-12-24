@@ -2,7 +2,8 @@ import { signOut } from "@/lib/auth";
 import { TranslatedText } from "@/components/ui/TranslatedText";
 import { LiveChatButton } from "./LiveChatButton";
 import { LanguageSelect } from "./LanguageSelect";
-import { Factory, Mail } from "lucide-react";
+import { Factory, LogOut, Mail } from "lucide-react";
+import { Notifications } from "./Notifications";
 import type { TranslationKey } from "@/lib/i18n";
 
 const titles = new Map<string, TranslationKey>([
@@ -23,10 +24,12 @@ export function Topbar({ title, role, inlineHelp = false, supportInbox=false }: 
         </div>
         <div className="flex shrink-0 items-center gap-1 md:gap-3">
         <LanguageSelect variant="compact" />
+        <Notifications role={role}/>
         {inlineHelp ? role==="vendor" && <LiveChatButton inline /> : (role==="vendor"||supportInbox) && <a href={`/${role}/messages`} className="p-2 text-slate-700 md:hidden"><Mail aria-hidden size={19}/><span className="sr-only"><TranslatedText translationKey="nav.messages" fallback="Messages"/></span></a>}
         <form action={signOut}>
-          <button className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-panel">
-            <TranslatedText translationKey="common.signOut" fallback="Sign out" />
+          <button className="rounded-xl border border-line bg-white px-2 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-panel sm:px-4">
+            <LogOut aria-hidden size={18} className="sm:hidden"/>
+            <span className="max-sm:sr-only"><TranslatedText translationKey="common.signOut" fallback="Sign out" /></span>
           </button>
         </form>
         </div>
