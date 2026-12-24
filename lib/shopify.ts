@@ -677,8 +677,8 @@ mutation InventoryActivate($inventoryItemId: ID!, $locationId: ID!) {
 }`;
 
 const INVENTORY_SET_QUANTITIES = `
-mutation InventorySetQuantities($input: InventorySetQuantitiesInput!) {
-  inventorySetQuantities(input: $input) {
+mutation InventorySetQuantities($input: InventorySetQuantitiesInput!, $key: String!) {
+  inventorySetQuantities(input: $input) @idempotent(key: $key) {
     inventoryAdjustmentGroup {
       createdAt
       reason
@@ -727,8 +727,9 @@ async function activateInventoryItemAtLocation(inventoryItemId: string, location
   if (errors.length && !formatUserErrors(errors).toLowerCase().includes("already")) throw new Error(formatUserErrors(errors));
 }
 
-async function setInventoryQuantity(inventoryItemId: string, locationId: string, quantity: number, productId: string) {
+export async function setInventoryQuantity(inventoryItemId: string, locationId: string, quantity: number, productId: string, expected: number | null = null) {
   const data = await shopifyGraphQL<{ inventorySetQuantities: { userErrors: { field?: string[]; message: string }[] } }>(INVENTORY_SET_QUANTITIES, {
+    key: crypto.randomUUID(),
     input: {
       name: "available",
       reason: "correction",
@@ -738,7 +739,7 @@ async function setInventoryQuantity(inventoryItemId: string, locationId: string,
           inventoryItemId,
           locationId,
           quantity: Math.max(0, Math.floor(Number(quantity || 0))),
-          changeFromQuantity: null
+          changeFromQuantity: expected
         }
       ]
     }
@@ -779,7 +780,10 @@ async function syncProductInventory({ productId, shopifyProductId, defaultVarian
     try {
       if (!matched?.inventoryItem?.tracked) await enableInventoryTracking(inventoryItemId);
       await activateInventoryItemAtLocation(inventoryItemId, location.locationId);
-      await setInventoryQuantity(inventoryItemId, location.locationId, Number(localVariant.stock ?? 0), productId);
+      // Re-link variants after a catalogue edit without replacing live inventory.
+      if (!product.shopify_product_gid || !matched?.inventoryItem?.tracked) {
+        await setInventoryQuantity(inventoryItemId, location.locationId, Number(localVariant.stock ?? 0), productId);
+      }
       if (localVariant.id === "default") defaultInventoryItemId = inventoryItemId;
       else {
         await supabase

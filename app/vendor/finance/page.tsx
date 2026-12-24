@@ -2,6 +2,7 @@ import { DashboardShell } from "@/components/layout/DashboardShell";
 import { requireVendor } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Finance } from "./Finance";
+import { Ledger } from "@/components/orders/Ledger";
 
 export default async function FinancePage() {
   const {vendor}=await requireVendor();
@@ -15,5 +16,6 @@ export default async function FinancePage() {
   ]);
   return <DashboardShell role="vendor" title="Finance">
     <Finance totals={summary.data??[]} orders={recent.data??[]} failed={Boolean(summary.error||recent.error)}/>
+    <Ledger vendor={vendor.id}/>
   </DashboardShell>;
 }

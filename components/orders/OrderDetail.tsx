@@ -12,7 +12,7 @@ export function OrderDetail({ order }: { order: any }) {
             <h2 className="text-lg font-semibold">{order.shopify_order_name}</h2>
             <p className="text-sm text-slate-500">{formatDate(order.ordered_at)}</p>
           </div>
-          <StatusBadge status={order.status} />
+          <div className="flex flex-wrap gap-2"><StatusBadge status={order.status} /><StatusBadge status={order.financial_status || "PENDING"} /></div>
         </div>
         <div className="mt-5 overflow-hidden rounded-xl border border-line">
           <table className="w-full text-left text-sm">

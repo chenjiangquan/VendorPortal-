@@ -8,7 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import { usePortalMessages } from "./LiveChatButton";
 
 function key(item: PortalNotice) {
-  return [item.href, item.category, item.status, item.at].join(":");
+  return item.id ?? [item.href, item.category, item.status, item.at].join(":");
 }
 
 export function Notifications({role}: {role:string}) {

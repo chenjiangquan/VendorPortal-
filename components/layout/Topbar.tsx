@@ -7,6 +7,7 @@ import { Notifications } from "./Notifications";
 import type { TranslationKey } from "@/lib/i18n";
 
 const titles = new Map<string, TranslationKey>([
+  ["Inventory","nav.inventory"], ["Import products","nav.import"],
   ["Contact Us", "help.contact"], ["Finance", "nav.finance"], ["Help Centre", "help.centre"],
   ["Products", "nav.products"], ["Messages", "nav.messages"], ["Add Product", "product.addProduct"],
   ["Vendors", "nav.vendors"], ["Orders", "nav.orders"], ["Tracking", "nav.tracking"],

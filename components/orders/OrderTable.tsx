@@ -27,10 +27,11 @@ export function OrderTable({ orders, basePath }: { orders: any[]; basePath: stri
                 <Link className="font-medium text-ink hover:underline" href={`${basePath}/${order.id}`}>
                   {order.shopify_order_name}
                 </Link>
+                {order.vendors?.company_name&&<div className="text-xs text-slate-600">{order.vendors.company_name}</div>}
               </td>
               <td className="px-4 py-3 text-slate-600">{order.customer_name}</td>
               <td className="px-4 py-3">{formatCurrency(order.vendor_subtotal, order.currency)}</td>
-              <td className="px-4 py-3"><StatusBadge status={order.status} /></td>
+              <td className="px-4 py-3"><StatusBadge status={order.status} /><div className={order.financial_status==="PAID"?"mt-1 text-xs text-emerald-800":"mt-1 text-xs font-semibold text-amber-800"}>{order.financial_status || "PENDING"}</div></td>
               <td className="px-4 py-3 text-slate-500">{formatDate(order.ordered_at)}</td>
             </tr>
           ))}

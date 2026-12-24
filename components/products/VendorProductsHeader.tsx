@@ -24,7 +24,10 @@ export function VendorProductsHeader({ activeStatus, sort, direction }: { active
           </Link>
         ))}
       </div>
-      <Link href="/vendor/products/new" className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm">{t("product.addProduct")}</Link>
+      <div className="flex flex-wrap gap-2">
+        <Link href="/vendor/products/import" className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold">{t("nav.import")}</Link>
+        <Link href="/vendor/products/new" className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm">{t("product.addProduct")}</Link>
+      </div>
     </div>
   );
 }

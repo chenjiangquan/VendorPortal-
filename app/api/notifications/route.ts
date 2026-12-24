@@ -1,7 +1,9 @@
 import { requireAdminApi, requireVendorApi } from "@/lib/permissions";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { TranslationKey } from "@/lib/i18n";
 
 export type PortalNotice = {
+  id?: string;
   href: string;
   title: string;
   at: string;
@@ -30,6 +32,10 @@ export async function GET(request: Request) {
   ]);
   if (p.error || c.error || o.error) return new Response(null,{status:503});
   const items: PortalNotice[] = [];
+  if(admin){
+    const {data}=await createAdminClient().from("order_exceptions").select("line_id,order_name,title,created_at").eq("resolved",false).order("created_at",{ascending:false}).limit(30);
+    for(const issue of data??[])items.push({id:issue.line_id,href:"/admin/orders?status=Unmatched",title:"Unmatched · "+issue.order_name+" · "+issue.title,at:issue.created_at,category:"nav.orders"});
+  }
   for (const row of p.data) {
     const rejected = row.status === "rejected";
     items.push({

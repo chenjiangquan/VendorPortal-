@@ -16,6 +16,7 @@ const adminItems = [
   { href: "/admin/products/edit-requests", labelKey: "nav.editRequests", icon: Package },
   { href: "/admin/products/delete-requests", labelKey: "nav.deleteRequests", icon: Package },
   { href: "/admin/orders", labelKey: "nav.orders", icon: Boxes },
+  { href: "/admin/finance", labelKey: "nav.finance", icon: Wallet },
   { href: "/admin/messages", labelKey: "nav.messages", icon: Mail },
   { href: "/admin/tracking", labelKey: "nav.tracking", icon: Truck },
   { href: "/admin/settings", labelKey: "nav.settings", icon: Settings },
@@ -100,6 +101,18 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
       <nav className="mt-6 space-y-1">
         {items.map((item) => {
           const Icon = item.icon;
+          if (item.href === "/vendor/products") return (
+            <details key={item.href} open={pathname.startsWith(item.href)} className="group text-sm text-stone-700">
+              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 font-medium hover:bg-panel">
+                <Package size={18}/>{t("nav.products")}<ChevronDown size={16} className="ml-auto group-open:rotate-180"/>
+              </summary>
+              {([["","product.filterAll"],["/inventory","nav.inventory"],["/import","nav.import"]] as const).map(([path,label])=>
+                <Link key={path} href={item.href+path} prefetch={false} onClick={()=>setExpanded(false)}
+                  className={cn("flex items-center gap-2 rounded-lg py-2 pl-10 pr-3 hover:bg-panel",pathname===item.href+path&&"bg-[#e5efdf] font-semibold text-[#103f27]")}>
+                  {t(label)}<Pending/>
+                </Link>)}
+            </details>
+          );
           const exactOnly = item.href === `/${role}` || item.href === "/admin/products";
           const active = pathname === item.href || (!exactOnly && pathname.startsWith(`${item.href}/`));
           const count = item.href === inboxPath ? unread : getAdminMenuCount(item.href, counts);
