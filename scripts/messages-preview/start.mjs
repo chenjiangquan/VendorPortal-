@@ -5,7 +5,18 @@ import {spawn} from "node:child_process";
 import {readFileSync,existsSync} from "node:fs";
 import {database,ids} from "./db.mjs";
 const store="http://127.0.0.1:3411",portal="http://127.0.0.1:3410";
-const {rpc,db}=await database();
+const {rpc,db,support}=await database();
+const products=[
+  {id:randomUUID(),title:"Oak Dining Table",sku:"OAK-01",product_images:[],status:"submitted"},
+  {id:randomUUID(),title:"Bouclé Lounge Chair",sku:"BCL-02",product_images:[],status:"draft"},
+  {id:randomUUID(),title:"Linen Corner Sofa",sku:"LIN-03",product_images:[],status:"rejected"}
+];
+const orders=[850,520,245].map((amount,i)=>({
+  id:randomUUID(),shopify_order_name:"#"+(1082-i),currency:"GBP",ordered_at:new Date(Date.now()-i*86400000),
+  status:i===0?"open":"closed",financial_status:"PAID",vendor_subtotal:amount,commission_amount:amount*.05,payout_amount:amount*.95
+}));
+for(const o of orders)await db.query("insert into vendor_orders values ($1,$2,$3,$4,$5,$6,$7)",
+  [ids.factory,o.currency,o.status,o.financial_status,o.vendor_subtotal,o.commission_amount,o.payout_amount]);
 const sessions=new Map(), codes=new Map(), letters=new Map();
 const directory={"oak-table":[101,"Oak dining table"],"oak-chair":[102,"Oak dining chair"],"unmapped-chair":[103,"Unmapped chair","Unlisted Studio"]};
 const accounts=Object.fromEntries(["buyer","buyer2","vendor","vendor2","admin","admin2"].map(n=>[n+"@example.test",{id:ids[n],email:n+"@example.test",aud:"authenticated",role:"authenticated",email_confirmed_at:new Date().toISOString(),app_metadata:{provider:"email"},user_metadata:{},identities:[]}]));
@@ -25,6 +36,9 @@ const srv=http.createServer(async(req,res)=>{
  if(req.headers.host!==new URL(store).host)return send(403,{});
  const body=[];for await(const chunk of req)body.push(chunk);const b=body.length?JSON.parse(Buffer.concat(body).toString()):{};
  const bearer=req.headers.authorization?.replace(/^Bearer /i,""),user=sessions.get(bearer);
+ if(path==="/rest/v1/rpc/vendor_support_box"){
+   if(bearer!=="fixture-service")return send(403,{});return send(200,await support(b));
+ }
  if(path==="/rest/v1/rpc/message_box"){
    if(bearer!=="fixture-service")return send(403,{});return send(200,await rpc(b));
  }
@@ -48,7 +62,15 @@ const srv=http.createServer(async(req,res)=>{
    if(!user)return send(403,{});
    if(path.endsWith("/profiles"))return send(200,{id:user.id,role:user.email.startsWith("admin")?"admin":"vendor",email:user.email});
    if(path.endsWith("/app_settings")&&user.email.startsWith("admin")&&u.searchParams.get("key")==="eq.message_support_admin_id")return send(200,[{value:ids.admin}]);
-   if(path.endsWith("/vendors"))return send(200,{id:user.id===ids.vendor?ids.factory:ids.factory2,user_id:user.id,status:"active",company_name:"Preview supplier"});
+   const vendor=user.id===ids.vendor?ids.factory:ids.factory2;
+   if(path.endsWith("/vendors"))return send(200,{id:vendor,user_id:user.id,status:"active",company_name:user.id===ids.vendor?"Sample Oak Furniture":"Sample Studio"});
+   if(path.endsWith("/vendor_finance"))return send(200,(await db.query("select * from vendor_finance where vendor_id=$1",[vendor])).rows);
+   if(path.endsWith("/vendor_orders")||path.endsWith("/vendor_products")){
+     const status=u.searchParams.get("status");
+     const rows=(path.endsWith("/vendor_orders")?orders:products).filter(row=>user.id===ids.vendor&&(!status?.startsWith("eq.")||status==="eq."+row.status));
+     res.setHeader("Content-Range","*/"+rows.length);
+     return send(200,rows);
+   }
    return send(200,[]);
  }
  const tpl=(s)=>send(200,html(s),"text/html");

@@ -1,14 +1,16 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-function inboxNotice(inbox: URL, audience: "vendor" | "support" | "buyer") {
+function inboxNotice(inbox: URL, audience: "vendor" | "support" | "buyer" | "vendorChat") {
   const buyer = audience === "buyer";
-  const portal = buyer ? "My messages" : audience === "support" ? "Support inbox" : "Vendor Portal";
-  const heading = buyer ? "A brand replied to your enquiry" : "You have a new buyer enquiry";
-  const intro = buyer ? "The brand you contacted on Direct Source Home has sent you a reply. Open your conversation to read it or send a follow-up."
+  const chat = audience === "vendorChat";
+  const portal = buyer ? "My messages" : audience === "support" || chat ? "Support inbox" : "Vendor Portal";
+  const heading = chat ? "A vendor needs your help" : buyer ? "A brand replied to your enquiry" : "You have a new buyer enquiry";
+  const intro = chat ? "A vendor sent you a message via live chat in the Direct Source Home Vendor Portal."
+    : buyer ? "The brand you contacted on Direct Source Home has sent you a reply. Open your conversation to read it or send a follow-up."
     : audience === "support" ? "A buyer enquiry is waiting in your support inbox."
     : "A buyer contacted your brand on Direct Source Home.";
-  const action = buyer ? "View brand reply" : "Reply to buyer";
+  const action = chat ? "Reply to vendor" : buyer ? "View brand reply" : "Reply to buyer";
   const alternative = buyer ? "You can also open My messages from the Direct Source Home storefront."
     : "You can also sign in to the Vendor Portal and choose Messages from the sidebar.";
   // URL is built from the configured origin and URLSearchParams, not message content.
@@ -28,6 +30,13 @@ function inboxNotice(inbox: URL, audience: "vendor" | "support" | "buyer") {
 <tr><td style="border-top:1px solid #dce3de;padding:18px 26px;color:#495d55;font-size:13px;line-height:1.6">${alternative} Replies to this email are not monitored.</td></tr>
 </table></td></tr></table></body></html>`;
   return { html, text: `Direct Source Home | ${portal}\n\n${intro}\n\n${alternative} Replies to this email are not monitored.\n\n${action}: ${inbox.href}` };
+}
+
+export function vendorChatEmail(contact: string, messageId: number, origin: string) {
+  const inbox = new URL("/admin/messages", origin);
+  inbox.searchParams.set("contact", contact);
+  return { key: "vendor-chat-" + messageId, subject: "New vendor support message | Direct Source Home",
+    ...inboxNotice(inbox, "vendorChat") };
 }
 
 export async function vendorEnquiryEmail(db:SupabaseClient, contact:string, peer:string, messageId:number, origin:string, support=false) {

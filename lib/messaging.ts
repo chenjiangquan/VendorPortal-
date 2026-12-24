@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { brandReplyEmail, vendorEnquiryEmail } from "@/lib/inbox-email";
+import { brandReplyEmail, vendorChatEmail, vendorEnquiryEmail } from "@/lib/inbox-email";
 
 export const buyerSession = () => createClient("dsh-buyer-inbox");
 export const handlePattern = /^[a-z0-9][a-z0-9-]{0,254}$/;
@@ -22,10 +22,14 @@ export async function publicProduct(handle: string) {
     seller: typeof p.vendor==="string"?p.vendor:"", gid: "gid://shopify/Product/" + p.id };
 }
 
-export async function notifyRecipient(email: string, incomingSide: string, id: number, contact:string, peer:string, support=false) {
+export async function notifyRecipient(email: string, incomingSide: string, id: number, contact:string, peer=contact, support=false) {
   const key = process.env.MESSAGE_RESEND_API_KEY, from = process.env.MESSAGE_EMAIL_FROM;
-  if (!email || !key || !from) return;
-  const mail=incomingSide!=="buyer" ? brandReplyEmail(email,contact,storefrontOrigin())
+  if (!email || !key || !from) {
+    if (incomingSide==="vendorChat") console.warn("Vendor support email is not configured.");
+    return;
+  }
+  const mail=incomingSide==="vendorChat" ? vendorChatEmail(contact,id,portalOrigin())
+    : incomingSide!=="buyer" ? brandReplyEmail(email,contact,storefrontOrigin())
     : await vendorEnquiryEmail(createAdminClient(),contact,peer,id,portalOrigin(),support);
   if(!mail)return;
   const response = await fetch("https://api.resend.com/emails", {

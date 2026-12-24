@@ -8,7 +8,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { LanguageSelect } from "@/components/layout/LanguageSelect";
-import { whatsappUrl } from "@/components/layout/LiveChatButton";
 import { LanguageProvider, useI18n } from "@/lib/i18n";
 import smallPhoto from "./vendor-login-760.avif";
 import largePhoto from "./vendor-login-1122.avif";
@@ -105,7 +104,7 @@ function LoginForm() {
             {!loading && <ArrowRight aria-hidden size={21} />}
           </button>
           <p className="mt-5 text-center text-sm text-stone-600 xl:mt-6 xl:text-base">
-            {t("login.help")} <a className="font-medium text-[#103f27] underline underline-offset-2" href={whatsappUrl} target="_blank" rel="noopener noreferrer">{t("login.support")}</a>
+            {t("login.help")} <a className="font-medium text-[#103f27] underline underline-offset-2" href="https://wa.me/447521530350" target="_blank" rel="noopener noreferrer">{t("login.support")}</a>
           </p>
         </form>
       </div>

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Boxes, ClipboardCheck, Home, KeyRound, Mail, Package, Settings, Store, Truck } from "lucide-react";
+import { Boxes, ChevronDown, CircleHelp, Home, KeyRound, Mail, Menu, Package, Settings, Store, Truck, Wallet, X } from "lucide-react";
+import { usePortalMessages } from "./LiveChatButton";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { LanguageSelect } from "./LanguageSelect";
@@ -32,7 +33,7 @@ const vendorItems = [
   { href: "/vendor/products", labelKey: "nav.products", icon: Package },
   { href: "/vendor/orders", labelKey: "nav.orders", icon: Boxes },
   { href: "/vendor/messages", labelKey: "nav.messages", icon: Mail },
-  { href: "/vendor/tracking", labelKey: "nav.tracking", icon: ClipboardCheck },
+  { href: "/vendor/finance", labelKey: "nav.finance", icon: Wallet },
   { href: "/vendor/settings", labelKey: "nav.settings", icon: Settings },
   { href: "/vendor/change-password", labelKey: "nav.changePassword", icon: KeyRound }
 ];
@@ -43,22 +44,9 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
   const items = role === "admin" ? adminItems.filter(item=>item.href!=="/admin/messages"||supportInbox) : vendorItems;
   const inboxPath=`/${role}/messages`;
   const [counts, setCounts] = useState<SidebarCounts>({ newProducts: 0, editRequests: 0, deleteRequests: 0 });
-  const [unread, setUnread] = useState(0);
-
-  useEffect(() => {
-    if (role !== "vendor"&&!supportInbox) return;
-    let live = true;
-    const update = async () => {
-      if (document.hidden) return;
-      try {
-        const response = await fetch(`/api/messages/${role}?task=unread`, {cache:"no-store"});
-        if (response.ok) { const n = await response.json(); if (live) setUnread(Number(n) || 0); }
-      } catch { /* Keep navigation available offline. */ }
-    };
-    void update(); const timer = setInterval(update, 60000);
-    window.addEventListener("inbox-read", update);
-    return () => {live=false;clearInterval(timer);window.removeEventListener("inbox-read", update);};
-  }, [role,supportInbox]);
+  const { inbox, support, openChat } = usePortalMessages();
+  const unread = inbox + (role === "admin" ? support : 0);
+  const [expanded,setExpanded] = useState(false);
 
   useEffect(() => {
     if (role !== "admin") return;
@@ -90,9 +78,14 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
   }, [role]);
 
   return (
-    <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col overflow-y-auto border-r border-line bg-white px-4 py-5 shadow-sm md:flex">
-      <Link href={`/${role}`} className="block rounded-xl px-3 py-2 text-lg font-semibold text-ink">
-        Vendor Portal
+    <>
+    <button aria-expanded={expanded} aria-label={expanded?t("common.close"):t("nav.menu")} className="fixed left-2 top-3 z-[60] p-2 md:hidden" onClick={()=>setExpanded(!expanded)}>
+      {expanded?<X size={21}/>:<Menu size={21}/>}
+    </button>
+    {expanded && <button tabIndex={-1} className="fixed inset-0 z-40 bg-black/20 md:hidden" aria-label={t("common.close")} onClick={()=>setExpanded(false)}/>}
+    <aside className={cn("fixed inset-y-0 left-0 z-50 w-64 flex-col overflow-y-auto border-r border-line bg-white px-4 py-4 md:flex",expanded?"flex":"hidden")}>
+      <Link href={`/${role}`} className="flex items-center gap-2 pl-8 text-lg font-semibold text-ink md:pl-2">
+        <span className="grid size-9 place-items-center bg-[#103f27] text-sm font-bold text-white">DSH</span>Vendor Portal
       </Link>
       <nav className="mt-6 space-y-1">
         {items.map((item) => {
@@ -104,22 +97,33 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
             <Link
               key={item.href}
               href={item.href}
-              prefetch={true}
-              className={cn("flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-slate-600 hover:bg-panel hover:text-ink", active && "bg-ink text-white shadow-sm hover:bg-ink hover:text-white")}
+              prefetch={false}
+              onClick={()=>setExpanded(false)}
+              className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stone-700 hover:bg-panel", active && "bg-[#e5efdf] font-semibold text-[#103f27] hover:bg-[#dcead5]")}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="size-[18px] shrink-0" />
               <span>{t(item.labelKey as any)}</span>
               {count > 0 && (
-                <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-semibold", item.href === inboxPath ? "bg-[#b91c1c] text-white" : active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700")}>
+                <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-semibold", item.href === inboxPath ? "bg-[#b91c1c] text-white" : "bg-slate-100 text-slate-700")}>
                   {count > 99 ? "99+" : count}
                 </span>
               )}
             </Link>
           );
         })}
+        {role==="vendor" && <details open={pathname==="/vendor/help"} className="group border-t border-line pt-2 text-sm text-stone-700">
+          <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 font-medium hover:bg-panel">
+            <CircleHelp size={18}/>{t("help.liveChat")}<ChevronDown size={16} className="ml-auto group-open:rotate-180"/>
+          </summary>
+          <Link href="/vendor/help" onClick={()=>setExpanded(false)} className="block rounded-lg py-2 pl-10 hover:bg-panel">{t("help.centre")}</Link>
+          <button onClick={()=>{setExpanded(false);openChat();}} className="flex w-full items-center gap-2 rounded-lg py-2 pl-10 text-left hover:bg-panel">
+            {t("help.contact")}{support>0 && <span className="rounded-full bg-red-700 px-2 text-xs text-white">{support}</span>}
+          </button>
+        </details>}
       </nav>
       <LanguageSelect />
     </aside>
+    </>
   );
 }
 

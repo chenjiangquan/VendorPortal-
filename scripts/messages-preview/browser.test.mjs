@@ -3,6 +3,39 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const store="http://127.0.0.1:3411",portal="http://127.0.0.1:3410";
 
+test("seller help reaches only the support inbox and a reply arrives in the open widget", {timeout:90000},async()=>{
+ const browser=await chromium.launch({channel:"chrome",headless:true});
+ try {
+   async function login(name){
+     const page=await browser.newPage();
+     const res=await page.request.post(portal+"/api/auth/login",{data:{email:name+"@example.test",password:"preview-only"}});
+     assert.equal(res.status(),200);
+     return page;
+   }
+   const seller=await login("vendor"), admin=await login("admin");
+   await seller.goto(portal+"/vendor/finance");
+   await seller.getByText(/GBP\s*1,615\.00/).waitFor();
+   await seller.locator("nav summary").click();
+   await seller.getByRole("button",{name:"Contact Us"}).click();
+   const question="Commission question "+Date.now(), answer="See Finance "+Date.now();
+   const input=seller.locator("#vendor-chat-body");
+   await input.fill(question);
+   await input.press("Enter");
+   await seller.getByRole("dialog").getByText(question).waitFor();
+   const threads=await (await admin.request.get(portal+"/api/messages/admin?task=threads")).json();
+   const thread=threads.find(t=>t.preview===question);
+   assert.ok(thread.support && thread.unread>=1);
+   await admin.goto(portal+"/admin/messages?contact="+thread.id);
+   await admin.getByRole("article").getByText(question).waitFor();
+   await admin.locator("#message-body").fill(answer);
+   await admin.locator("#message-body").press("Enter");
+   await seller.bringToFront();
+   await seller.getByRole("dialog").getByText(answer).waitFor();
+   const inbox=await (await seller.request.get(portal+"/api/messages/vendor?task=threads")).json();
+   assert.ok(!inbox.some(t=>t.id===thread.id));
+ } finally {await browser.close();}
+});
+
 test("storefront header, two product cards, one supplier thread and a private reply", {timeout:150000}, async()=>{
  const browser=await chromium.launch({channel:"chrome",headless:true});
  try {

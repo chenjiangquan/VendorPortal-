@@ -1,6 +1,61 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { database,ids } from "./db.mjs";
+import { vendorChatEmail } from "../../lib/inbox-email.ts";
+
+test("vendor support is private, with one admin email per unread batch", async () => {
+  const {db,support,rpc}=await database();
+  const vendor=(task,extra={})=>support({actor:ids.vendor,side:"vendor",task,...extra});
+  const admin=(task,extra={})=>support({actor:ids.admin,side:"admin",task,...extra});
+  try {
+    assert.deepEqual(await vendor("history"),[]);
+    const {contact:peer,recipient,id}=await vendor("send",{note:"Help"});
+    assert.equal(recipient,"admin@example.test");
+    const email=vendorChatEmail(peer,id,"https://portal.test");
+    assert.ok(email.html.includes("https://portal.test/admin/messages?contact="+peer));
+    assert.ok(email.text.includes("Reply to vendor"));
+    assert.equal((await vendor("send",{note:"More"})).recipient,undefined);
+    const third=await vendor("send",{note:"Details"});
+    assert.equal(third.recipient,undefined);
+    assert.equal(await admin("unread"),3);
+    assert.equal((await admin("threads"))[0].name,"Sample Oak Furniture");
+    assert.deepEqual(await rpc({actor:ids.admin,side:"admin",task:"threads"}),[]);
+    assert.deepEqual(await vendor("history",{actor:ids.vendor2}),[]);
+    await assert.rejects(vendor("history",{actor:ids.vendor2,peer}),{code:"42501"});
+    await assert.rejects(admin("history",{actor:ids.admin2,peer}),{code:"42501"});
+    await assert.rejects(admin("send",{actor:ids.vendor,peer,note:"test"}),{code:"42501"});
+    await admin("read",{peer,cursor_id:third.id});
+    assert.equal(await admin("unread"),0);
+    const reply=await admin("send",{peer,note:"We can help."});
+    assert.equal(reply.recipient,undefined);
+    assert.equal(await vendor("unread"),1);
+    assert.equal((await vendor("history")).at(-1).body,"We can help.");
+    await vendor("read",{cursor_id:reply.id});
+    assert.equal(await vendor("unread"),0);
+    assert.equal((await vendor("send",{note:"Thanks"})).recipient,recipient);
+    await db.exec("update public.vendors set status='suspended'");
+    await assert.rejects(vendor("send",{note:"Hello"}));
+    await db.exec("set role authenticated");
+    await assert.rejects(admin("threads"),{code:"42501"});
+    await assert.rejects(db.query("select * from public.vendor_support_messages"),{code:"42501"});
+  } finally { await db.close(); }
+});
+
+test("finance separates sellers and currencies, excluding cancelled, unpaid and refund orders",async()=>{
+  const {db}=await database();
+  try {
+    await db.query(`insert into vendor_orders values
+      ($1,'GBP','open','PAID',100,2,98),($1,'GBP','closed','paid',50,2.5,47.5),
+      ($1,'GBP','cancelled','PAID',10,1,9),($1,'GBP','open','PENDING',10,1,9),
+      ($1,'GBP','open','REFUNDED',10,1,9),($1,'GBP','open','PARTIALLY_REFUNDED',10,1,9),
+      ($1,'USD','open','PAID',20,1,19),($2,'GBP','open','PAID',20,1,19)`,[ids.factory,ids.factory2]);
+    const {rows}=await db.query("select * from vendor_finance where vendor_id=$1 order by currency",[ids.factory]);
+    assert.equal(rows.length,2);
+    assert.deepEqual(rows.map(r=>[r.currency,+r.orders,+r.gross,+r.commission,+r.estimated,+r.partial_refunds]),
+      [["GBP",2,150,4.5,145.5,1],["USD",1,20,1,19,0]]);
+  } finally { await db.close(); }
+});
+
 test("real inbox migration: pairing, snapshots, unread cursors, isolation and grants",async()=>{
  const {db,rpc}=await database();
  try {
