@@ -50,7 +50,7 @@ export function VendorProductsHeader({
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold ${activeStatus === value ? "bg-ink text-white" : "border border-line bg-white text-slate-700"}`}
           >
             {t(labelKey)}
-            {(value === "draft" || value === "submitted") && (
+            {(value === "draft" || value === "submitted") && counts[value] > 0 && (
               <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs tabular-nums ${activeStatus === value ? "bg-white text-ink" : "bg-ink text-white"}`}>
                 {counts[value]}
               </span>
