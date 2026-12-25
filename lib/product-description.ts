@@ -10,6 +10,38 @@ export type DescriptionData = {
   details: DescriptionDetailRow[];
 };
 
+export const sizeImageText = "Please refer to the dimensions image.";
+const furnitureFields = [
+  { id: "dimensions", label: "Dimensions" },
+  { id: "product-weight", label: "Product Weight" },
+  { id: "care-instructions", label: "Care Instructions" }
+];
+
+// Add form controls without changing the structure of older imports or custom rows.
+export function editorDetails(rows: DescriptionDetailRow[]) {
+  const details = [...rows];
+  for (const field of furnitureFields) {
+    const index = details.findIndex(row => row.label.trim().toLowerCase() === field.label.toLowerCase());
+    const row = { ...field, locked: true, value: details[index]?.value ?? "" };
+    if (index < 0) details.push(row);
+    else details[index] = row;
+  }
+  return details;
+}
+
+export function dimensionParts(text: string) {
+  return text.match(/^W([\d.]*) × D([\d.]*) × H([\d.]*) cm$/)?.slice(1);
+}
+
+export function furnitureIssue(details: DescriptionDetailRow[], zh = false) {
+  const dimensions = details.find(row => row.id === "dimensions");
+  if (dimensions && (!dimensions.value.trim() || dimensionParts(dimensions.value)?.some(n => !(Number(n) > 0))))
+    return zh ? "请填写大于零的宽、深、高（厘米），或选择「详情请看尺寸图」。" : "Enter width, depth and height in cm or select the dimensions image.";
+  const weight = details.find(row => row.id === "product-weight")?.value;
+  if (weight && /^[\d.]+ kg$/.test(weight) && !(Number(weight.slice(0, -3)) > 0))
+    return zh ? "产品净重必须大于零。" : "Product weight must be greater than zero.";
+}
+
 const requiredDetails: DescriptionDetailRow[] = [
   { id: "colour", label: "Colour", value: "", locked: true },
   { id: "material", label: "Material", value: "", locked: true },

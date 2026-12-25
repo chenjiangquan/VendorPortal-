@@ -10,7 +10,8 @@ import { ProductOption, VariantEditor, VariantRow } from "@/components/products/
 import { CategorySelector } from "@/components/products/CategorySelector";
 import { AiProductCopyButton } from "@/components/products/AiProductCopyButton";
 import { translateClientError } from "@/lib/client-errors";
-import { DescriptionData, normaliseDescriptionData, normaliseOverviewLines, titleCaseRequiredDescriptionDetails, titleCaseText } from "@/lib/product-description";
+import { FurnitureField } from "./FurnitureFields";
+import { DescriptionData, editorDetails, furnitureIssue, normaliseDescriptionData, normaliseOverviewLines, titleCaseRequiredDescriptionDetails, titleCaseText } from "@/lib/product-description";
 import { inferProductType } from "@/lib/product-type";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -30,7 +31,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   const initialImages = useMemo<ProductImageDraft[]>(() => [...(product?.product_images ?? [])].sort((a,b) => a.position - b.position), [product?.product_images]);
   const [title, setTitle] = useState(product?.title ?? "");
   const [overviewText, setOverviewText] = useState<string>(product?.overview ?? initialDescription.overview.join("\n"));
-  const [details, setDetails] = useState<DescriptionData["details"]>(product?.details ?? initialDescription.details);
+  const [details, setDetails] = useState<DescriptionData["details"]>(() => editorDetails(product?.details ?? initialDescription.details));
   const [selection, setSelection] = useState({
     category: product?.category ?? "", category_id: product?.category_id ?? "", shopify_category_id: product?.shopify_category_id ?? ""
   });
@@ -269,6 +270,8 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
 
   const issues = validateForSubmit(title, { overview: normaliseOverviewLines(overviewText), details }, imageCount, hasVariants, variants, mainPrice, mainStock);
   const compareIssue = validateCompareAtPrice(hasVariants, mainPrice, mainCompareAtPrice, variants);
+  const furnitureError = furnitureIssue(details, zh);
+  if (furnitureError) issues.push(furnitureError);
   const assembly = details.find(row => row.id === "assembly")?.value.trim();
   if (assembly && !assemblyChoice(assembly)) issues.push(zh ? "请重新选择安装方式。" : "Select an assembly option.");
   if (compareIssue) issues.push(compareIssue);
@@ -370,14 +373,6 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
         <ProductTypeAutoField value={productType} />
       </Section>
 
-      <Section title={t("product.pricingInventory")}>
-        {hasVariants && <p className="md:col-span-2 rounded-md bg-amber-50 p-3 text-sm font-medium text-amber-800">{t("product.variantPriceNotice")}</p>}
-        <MoneyField name="price" label={t("product.price")} requiredMark={!hasVariants} value={mainPrice} placeholder={hasVariants ? t("product.variantPrices") : undefined} onChange={(event) => setMainPrice(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
-        <MoneyField name="compare_at_price" label={t("product.compareAtPrice")} help={<CompareAtPriceHelp />} value={mainCompareAtPrice} placeholder={hasVariants ? t("product.variantOriginal") : undefined} onChange={(event) => setMainCompareAtPrice(event.target.value)} disabled={readOnly || hasVariants} />
-        <Field name="sku" label={t("product.sku")} value={sku} onChange={event => setSku(event.target.value)} disabled={readOnly} />
-        <Field name="stock" label={t("product.stock")} requiredMark={!hasVariants} type="number" value={mainStock} placeholder={hasVariants ? t("product.variantStock") : undefined} onChange={(event) => setMainStock(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
-      </Section>
-
       <Section title={t("product.variants")}>
         <VariantEditor
           enabled={hasVariants}
@@ -391,6 +386,14 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
           onOptionsChange={setOptions}
           onVariantsChange={setVariants}
         />
+      </Section>
+
+      <Section title={t("product.pricingInventory")}>
+        {hasVariants && <p className="md:col-span-2 rounded-md bg-amber-50 p-3 text-sm font-medium text-amber-800">{t("product.variantPriceNotice")}</p>}
+        <MoneyField name="price" label={t("product.price")} requiredMark={!hasVariants} value={mainPrice} placeholder={hasVariants ? t("product.variantPrices") : undefined} onChange={(event) => setMainPrice(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
+        <MoneyField name="compare_at_price" label={t("product.compareAtPrice")} help={<CompareAtPriceHelp />} value={mainCompareAtPrice} placeholder={hasVariants ? t("product.variantOriginal") : undefined} onChange={(event) => setMainCompareAtPrice(event.target.value)} disabled={readOnly || hasVariants} />
+        <Field name="sku" label={t("product.sku")} value={sku} onChange={event => setSku(event.target.value)} disabled={readOnly} />
+        <Field name="stock" label={t("product.stock")} requiredMark={!hasVariants} type="number" value={mainStock} placeholder={hasVariants ? t("product.variantStock") : undefined} onChange={(event) => setMainStock(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
       </Section>
         </div>
         <div className="min-w-0 space-y-5">
@@ -663,11 +666,13 @@ function DetailsTable({ details, readOnly, onChange }: { details: DescriptionDat
           <div key={row.id} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] gap-2 [&_label]:min-w-0">
             <label>
               <span className="text-sm font-medium text-slate-700">{t("product.label")}</span>
-              <input value={row.label} disabled={readOnly || row.locked} placeholder="e.g. Dimensions" onChange={(event) => update(row.id, { label: event.target.value })} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
+              <input value={row.label} disabled={readOnly || row.locked} placeholder="e.g. Finish" onChange={(event) => update(row.id, { label: event.target.value })} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
             </label>
             <div className="min-w-0">
-              <span className="text-sm font-medium text-slate-700">{t("product.value")} {row.locked && <span className="text-red-500">*</span>}</span>
-              {row.id === "colour" || row.id === "material" ? (
+              <span className="text-sm font-medium text-slate-700">{t("product.value")} {row.locked && !["product-weight", "care-instructions"].includes(row.id) && <span className="text-red-500">*</span>}</span>
+              {["dimensions", "product-weight", "care-instructions"].includes(row.id) ? (
+                <FurnitureField row={row} readOnly={readOnly} onChange={value => update(row.id, { value })} />
+              ) : row.id === "colour" || row.id === "material" ? (
                 <DetailTags row={row} readOnly={readOnly} onChange={value => update(row.id, { value })} />
               ) : row.id === "assembly" ? (
                 <select aria-label={row.label} value={assemblyChoice(row.value) ?? ""} disabled={readOnly}

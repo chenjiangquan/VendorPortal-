@@ -116,11 +116,7 @@ export function VariantEditor({
         {t("product.hasOptions")}
       </label>
 
-      {!enabled ? (
-        <div className="rounded-md border border-dashed border-line p-4 text-sm text-slate-500">
-          {t("product.defaultVariantNotice")}
-        </div>
-      ) : (
+      {enabled && (
         <>
           <div className="space-y-3">
             {options.map((option, index) => (

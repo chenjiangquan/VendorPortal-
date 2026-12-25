@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireVendorApi } from "@/lib/permissions";
-import { buildDescriptionHtml, normaliseDescriptionData, titleCaseRequiredDescriptionDetails, titleCaseText } from "@/lib/product-description";
+import { buildDescriptionHtml, furnitureIssue, normaliseDescriptionData, titleCaseRequiredDescriptionDetails, titleCaseText } from "@/lib/product-description";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function POST(request: Request) {
@@ -90,6 +90,8 @@ function validateProductForSubmit(product: any) {
   }
 
   const descriptionData = normaliseDescriptionData(product.description_data);
+  const furnitureError = furnitureIssue(descriptionData.details);
+  if (furnitureError) return furnitureError;
   if (!descriptionData.overview.length) return "Please complete Product Overview before submitting.";
   const missingRequiredDetails = ["Colour", "Material", "Assembly"].filter((label) => !descriptionData.details.find((row) => row.label === label)?.value);
   if (missingRequiredDetails.length) return "Please complete Colour, Material and Assembly in Details.";

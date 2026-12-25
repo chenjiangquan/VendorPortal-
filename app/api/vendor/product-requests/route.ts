@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireVendorApi } from "@/lib/permissions";
+import { furnitureIssue, normaliseDescriptionData } from "@/lib/product-description";
 import { inferProductType } from "@/lib/product-type";
 
 export async function POST(request: Request) {
@@ -42,6 +43,10 @@ export async function POST(request: Request) {
   if (existing) return NextResponse.json({ error: `A pending ${requestType} request already exists for this product.` }, { status: 400 });
 
   const incomingProposedData = body.proposed_data ?? {};
+  if (requestType === "edit") {
+    const error = furnitureIssue(normaliseDescriptionData(incomingProposedData.description_data).details);
+    if (error) return NextResponse.json({ error }, { status: 400 });
+  }
   const proposedData = requestType === "edit"
     ? {
       ...incomingProposedData,
