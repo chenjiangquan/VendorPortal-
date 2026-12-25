@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { GripVertical, RotateCcw, X, Upload } from "lucide-react";
+import { ChevronDown, GripVertical, RotateCcw, X, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -224,8 +224,11 @@ export function ProductImageUploader({
             </div>}
           </div>
 
-          <div className="border-t border-line pt-3">
-            <h3 className="text-sm font-semibold">{t("image.referenceTitle")}</h3>
+          <details className="group border-t border-line pt-3">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold">
+              {t("image.referenceTitle")}
+              <ChevronDown size={16} className="transition-transform group-open:rotate-180" />
+            </summary>
             <p className="mt-1 text-sm text-stone-600">{t("image.referenceHelp")}</p>
             <div className="mt-3 grid max-w-3xl grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4">
               {/* Square crops from the existing two-column reference sheet. */}
@@ -242,7 +245,7 @@ export function ProductImageUploader({
                 </figure>
               ))}
             </div>
-          </div>
+          </details>
         </div>
       )}
 

@@ -23,7 +23,9 @@ export async function POST(request: Request) {
   if (!parsed.success) return new Response(null, { status: 400 });
   const { revision, snapshot: data } = parsed.data;
   const vendor = ctx.vendor.id;
-  if (data?.product_images.some(img => !img.storage_path.startsWith(vendor + "/pending/") || img.storage_path.includes("..")))
+  if (data?.product_images.some(img => img.storage_path
+    ? !img.storage_path.startsWith(vendor + "/pending/") || img.storage_path.includes("..")
+    : !img.url.startsWith("https://") || new URL(img.url).hostname.endsWith(".supabase.co")))
     return new Response(null, { status: 400 });
   const table = createAdminClient().from("product_autosaves");
   const next = { revision: crypto.randomUUID(), snapshot: data };

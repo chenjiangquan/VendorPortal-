@@ -1,10 +1,9 @@
 "use client";
 
 import { useProductDraft } from "./useProductDraft";
-import { DuplicateProduct } from "./DuplicateProduct";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { HelpCircle, ImageIcon, Plus, Save, Send, Trash2 } from "lucide-react";
+import { HelpCircle, ImageIcon, Plus, Save, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ProductImageDraft, ProductImageUploader } from "@/components/products/ProductImageUploader";
 import { ProductOption, VariantEditor, VariantRow } from "@/components/products/VariantEditor";
@@ -270,6 +269,8 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
 
   const issues = validateForSubmit(title, { overview: normaliseOverviewLines(overviewText), details }, imageCount, hasVariants, variants, mainPrice, mainStock);
   const compareIssue = validateCompareAtPrice(hasVariants, mainPrice, mainCompareAtPrice, variants);
+  const assembly = details.find(row => row.id === "assembly")?.value.trim();
+  if (assembly && !assemblyChoice(assembly)) issues.push(zh ? "请重新选择安装方式。" : "Select an assembly option.");
   if (compareIssue) issues.push(compareIssue);
   if (hasVariants && options.some(option => option.values.length && !option.name.trim())) issues.push(zh ? "请填写规格名称" : "Enter an option name.");
   const cover = productImages[0];
@@ -300,7 +301,6 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-            {mode === "create" && <DuplicateProduct vendorId={vendorId} expanded disabled={saving || uploading || temporary || ["dirty","saving","failed","conflict"].includes(draft.state)} />}
             {!isChangeRequest && <>
               <button type="button" disabled={uploading} title={t("product.deleteProduct")} onClick={deleteProduct} className="rounded-md p-2 text-stone-500 hover:bg-red-50 hover:text-red-700"><Trash2 size={17}/></button>
               <button type="submit" formNoValidate disabled={uploading} className="inline-flex items-center gap-2 rounded-md border border-line bg-white px-3 py-2.5 disabled:opacity-50"><Save size={16}/>{t("product.saveDraft")}</button>
@@ -584,8 +584,66 @@ async function dataUrlToBlob(dataUrl: string) {
   }
 }
 
+const assemblyOptions = ["No", "Yes", "Partial Assembly"] as const;
+function assemblyChoice(value: string) {
+  return assemblyOptions.find(option => option.toLowerCase() === value.trim().toLowerCase());
+}
+
+function detailTags(value: string) {
+  const tags = new Map<string, string>();
+  for (const part of value.split(/[,，]/)) {
+    const text = part.trim();
+    if (text && !tags.has(text.toLowerCase())) tags.set(text.toLowerCase(), text[0].toUpperCase() + text.slice(1));
+  }
+  return [...tags.values()];
+}
+
+function DetailTags({ row, readOnly, onChange }: {
+  row: DescriptionData["details"][number]; readOnly?: boolean; onChange: (value: string) => void;
+}) {
+  const { language } = useI18n();
+  const [tags, setTags] = useState(() => detailTags(row.value));
+  const input = useRef<HTMLInputElement>(null);
+
+  function commit() {
+    if (!input.current?.value) return;
+    const next = detailTags([...tags, input.current.value].join(", "));
+    input.current.value = "";
+    setTags(next);
+    onChange(next.join(", "));
+  }
+
+  return (
+    <div className={`mt-1 flex min-h-10 flex-wrap items-center gap-1.5 rounded-md border border-line px-2 py-1.5 text-sm shadow-sm focus-within:border-emerald-800 focus-within:ring-2 focus-within:ring-emerald-800/10 ${readOnly ? "bg-panel" : "bg-white"}`}
+      onClick={event => { if (event.target === event.currentTarget) input.current?.focus(); }}>
+      {tags.map(tag => (
+        <span key={tag} className="inline-flex max-w-full items-center gap-1 rounded bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-950">
+          <span className="break-all">{tag}</span>
+          {!readOnly && <button type="button" className="shrink-0 rounded p-0.5 hover:bg-emerald-100"
+            aria-label={language === "zh" ? "移除 " + tag : "Remove " + tag}
+            onClick={() => {
+              const next = tags.filter(item => item !== tag);
+              setTags(next);
+              onChange(next.join(", "));
+              input.current?.focus();
+            }}><X size={13} /></button>}
+        </span>
+      ))}
+      {!readOnly && <input ref={input} aria-label={row.label} className="min-w-0 flex-[1_1_6rem] px-1 outline-none"
+        placeholder={tags.length ? "" : detailValuePlaceholder(row)} title={detailValueTitle(row)}
+        onChange={event => onChange(detailTags([...tags, event.target.value].join(", ")).join(", "))}
+        onBlur={commit}
+        onKeyDown={event => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+          event.preventDefault();
+          commit();
+        }} />}
+    </div>
+  );
+}
+
 function DetailsTable({ details, readOnly, onChange }: { details: DescriptionData["details"]; readOnly?: boolean; onChange: (details: DescriptionData["details"]) => void }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   function update(rowId: string, patch: Partial<DescriptionData["details"][number]>) {
     onChange(details.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
   }
@@ -607,10 +665,23 @@ function DetailsTable({ details, readOnly, onChange }: { details: DescriptionDat
               <span className="text-sm font-medium text-slate-700">{t("product.label")}</span>
               <input value={row.label} disabled={readOnly || row.locked} placeholder="e.g. Dimensions" onChange={(event) => update(row.id, { label: event.target.value })} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
             </label>
-            <label>
+            <div className="min-w-0">
               <span className="text-sm font-medium text-slate-700">{t("product.value")} {row.locked && <span className="text-red-500">*</span>}</span>
-              <input value={row.value} disabled={readOnly} placeholder={detailValuePlaceholder(row)} title={detailValueTitle(row)} onChange={(event) => update(row.id, { value: event.target.value })} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
-            </label>
+              {row.id === "colour" || row.id === "material" ? (
+                <DetailTags row={row} readOnly={readOnly} onChange={value => update(row.id, { value })} />
+              ) : row.id === "assembly" ? (
+                <select aria-label={row.label} value={assemblyChoice(row.value) ?? ""} disabled={readOnly}
+                  onChange={event => update(row.id, { value: event.target.value })}
+                  className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-sm shadow-sm disabled:bg-panel">
+                  <option value="" disabled>{row.value || (language === "zh" ? "请选择" : "Select assembly")}</option>
+                  {assemblyOptions.map(option => <option key={option} value={option}>
+                    {language === "zh" ? ({ No: "无需安装", Yes: "需要安装", "Partial Assembly": "部分安装" })[option] : option}
+                  </option>)}
+                </select>
+              ) : (
+                <input aria-label={row.label || t("product.value")} value={row.value} disabled={readOnly} placeholder="Enter detail value" onChange={(event) => update(row.id, { value: event.target.value })} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
+              )}
+            </div>
             <div className="mt-6 flex items-center justify-center">
               {!row.locked && !readOnly ? (
                 <button type="button" onClick={() => onChange(details.filter((detail) => detail.id !== row.id))} className="rounded-md border border-line bg-white p-2 shadow-sm"><Trash2 className="h-4 w-4" /></button>
@@ -631,14 +702,12 @@ function createDetailRowId() {
 function detailValuePlaceholder(row: DescriptionData["details"][number]) {
   if (row.id === "colour" || row.label === "Colour") return "e.g. Red, Black, Blue";
   if (row.id === "material" || row.label === "Material") return "e.g. Boucle, Velvet, Oak";
-  if (row.id === "assembly" || row.label === "Assembly") return "e.g. No, Yes, Partial Assembly";
   return "Enter detail value";
 }
 
 function detailValueTitle(row: DescriptionData["details"][number]) {
   if (row.id === "colour" || row.label === "Colour") return "Enter the product colour or colour options.";
   if (row.id === "material" || row.label === "Material") return "Enter the main product material.";
-  if (row.id === "assembly" || row.label === "Assembly") return "Enter whether assembly is required.";
   return undefined;
 }
 
