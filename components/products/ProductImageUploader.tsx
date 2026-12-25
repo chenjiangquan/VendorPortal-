@@ -26,6 +26,7 @@ export function ProductImageUploader({
   staging = false,
   onChange,
   onImagesChange,
+  onUploading,
   aiTitle,
   aiCategory
 }: {
@@ -35,13 +36,15 @@ export function ProductImageUploader({
   readOnly?: boolean;
   staging?: boolean;
   onChange?: (count: number) => void;
+  onUploading?: (busy: boolean) => void;
   onImagesChange?: (images: ProductImageDraft[]) => void;
   aiTitle?: string;
   aiCategory?: string;
 }) {
   const { t } = useI18n();
   const [images, setImages] = useState<ProductImageDraft[]>(sortImages(existing));
-  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const uploading = progress.total > 0;
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<ProductImageDraft | null>(null);
 
@@ -65,10 +68,12 @@ export function ProductImageUploader({
       toast.error(t("image.limit"));
       return;
     }
-    setUploading(true);
+    onUploading?.(true);
+    setProgress({ done: 0, total: files.length });
     const supabase = createClient();
     const uploaded: ProductImageDraft[] = [];
     for (const file of Array.from(files)) {
+      try {
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
         toast.error(t("image.wrongFormat").replace("{file}", () => file.name));
         continue;
@@ -100,8 +105,14 @@ export function ProductImageUploader({
       const json: { image?: ProductImageDraft; error?: string } = await res.json();
       if (res.ok && json.image) uploaded.push(json.image);
       else toast.error(json.error ?? t("image.linkFailed"));
+      } catch {
+        toast.error(t("image.linkFailed"));
+      } finally {
+        setProgress(p => ({ ...p, done: p.done + 1 }));
+      }
     }
-    setUploading(false);
+    setProgress({ done: 0, total: 0 });
+    onUploading?.(false);
     if (uploaded.length) {
       commit([...images, ...uploaded]);
       toast.success(productId ? t("image.uploaded") : t("image.pending"));
@@ -153,41 +164,44 @@ export function ProductImageUploader({
   return (
     <div className="md:col-span-2">
       {!readOnly && (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-3">
           <div className="space-y-3">
-            <label className="flex min-h-56 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-panel p-6 text-center">
+            <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-stone-300 bg-panel p-3 text-center">
               <Upload className="h-6 w-6 text-slate-500" />
               <span className="mt-3 text-sm font-semibold text-ink">{uploading ? t("image.uploading") : t("image.upload")}</span>
               <span className="mt-1 text-xs text-slate-500">{t("image.uploadHelp")}</span>
-              <input type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={uploading} onChange={(event) => upload(event.target.files)} />
+              <input type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={uploading} onChange={event => { const el = event.currentTarget; void upload(el.files).finally(() => { el.value = ""; }); }} />
             </label>
+            {uploading && <div role="status" className="flex items-center gap-3 text-xs tabular-nums">
+              <progress className="h-2 w-full accent-[#103f27]" aria-label={t("image.uploading")} value={progress.done} max={progress.total}/>
+              {progress.done}/{progress.total}
+            </div>}
             <AiImageGenerator
               images={images}
               productId={staging ? undefined : productId}
               title={aiTitle}
               category={aiCategory}
-              readOnly={readOnly}
+              readOnly={readOnly || uploading}
               onGenerated={(image) => commit([...images, image])}
             />
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
-            <div className="relative aspect-[2/3] bg-panel">
+          <details className="text-sm text-stone-600"><summary className="cursor-pointer">{t("image.referenceTitle")}</summary>
+            <div className="relative h-64 bg-panel">
               <Image src="/images/vendor-upload-example.jpg" alt="Product image reference example" fill className="object-contain" />
             </div>
-            <div className="p-4">
-              <h3 className="text-sm font-semibold text-ink">{t("image.referenceTitle")}</h3>
+            <div>
               <p className="mt-1 text-sm text-slate-500">{t("image.referenceHelp")}</p>
             </div>
-          </div>
+          </details>
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <fieldset disabled={uploading} className="mt-3 grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
         {images.map((image, index) => (
           <div
             key={image.id}
-            draggable={!readOnly}
+            draggable={!readOnly && !uploading}
             onDragStart={() => setDraggingId(image.id)}
             onDragEnd={() => setDraggingId(null)}
             onDragOver={(event) => {
@@ -199,10 +213,10 @@ export function ProductImageUploader({
               setDraggingId(null);
             }}
             onClick={() => setPreviewImage(image)}
-            className={`group overflow-hidden rounded-2xl border border-line bg-white shadow-sm transition ${draggingId === image.id ? "scale-[0.98] opacity-60" : ""} ${readOnly ? "" : "cursor-grab active:cursor-grabbing"}`}
+            className={`group overflow-hidden rounded-lg border border-line bg-white shadow-sm transition ${draggingId === image.id ? "scale-[0.98] opacity-60" : ""} ${readOnly ? "" : "cursor-grab active:cursor-grabbing"}`}
           >
             <div className="relative aspect-square bg-panel">
-              <Image src={image.url} alt={image.alt_text ?? "Product image"} fill className="object-cover" unoptimized={image.is_temporary} />
+              <Image src={image.url} alt={image.alt_text ?? "Product image"} fill className="object-contain" unoptimized={image.is_temporary} />
               <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-xs font-semibold shadow-sm">
                 {!readOnly && <GripVertical className="h-3 w-3 text-slate-400" />}#{index + 1}
               </span>
@@ -228,14 +242,14 @@ export function ProductImageUploader({
             </div>
           </div>
         ))}
-      </div>
+      </fieldset>
       {previewImage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4" onClick={() => setPreviewImage(null)}>
           <button type="button" onClick={() => setPreviewImage(null)} className="absolute right-5 top-5 rounded-full bg-white/10 p-2 text-white hover:bg-white/20">
             <X className="h-6 w-6" />
           </button>
           <div className="relative max-h-[90vh] w-full max-w-5xl" onClick={(event) => event.stopPropagation()}>
-            <Image src={previewImage.url} alt={previewImage.alt_text ?? "Product image"} width={1400} height={1400} className="mx-auto max-h-[90vh] w-auto rounded-2xl object-contain" unoptimized={previewImage.is_temporary} />
+            <Image src={previewImage.url} alt={previewImage.alt_text ?? "Product image"} width={1400} height={1400} className="mx-auto max-h-[90vh] w-auto rounded-lg object-contain" unoptimized={previewImage.is_temporary} />
           </div>
         </div>
       )}

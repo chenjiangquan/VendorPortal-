@@ -64,6 +64,7 @@ export function VariantEditor({
   const [bulkPrice, setBulkPrice] = useState("");
   const [bulkCompareAtPrice, setBulkCompareAtPrice] = useState("");
   const [bulkStock, setBulkStock] = useState("");
+  const [editing, setEditing] = useState<{ index: number; valueIndex: number; text: string } | null>(null);
 
   function applyOptionsChange(nextOptions: ProductOption[]) {
     onOptionsChange(nextOptions);
@@ -77,24 +78,26 @@ export function VariantEditor({
   function updateOptionValue(optionIndex: number, valueIndex: number, rawValue: string) {
     const currentValues = options[optionIndex]?.values ?? [];
     const parsedValues = parseOptionValues(rawValue);
-    const nextValues = [...currentValues];
-
-    if (parsedValues.length > 1) {
-      if (valueIndex >= nextValues.length) {
-        nextValues.push(...parsedValues);
-      } else {
-        nextValues.splice(valueIndex, 1, ...parsedValues);
+    if (parsedValues.length < 2) {
+      setEditing({ index: optionIndex, valueIndex, text: rawValue });
+      const next = parsedValues[0];
+      if (!next || currentValues.includes(next)) return;
+      const previous = currentValues[valueIndex];
+      if (previous) {
+        // Rename the same dimension across all combinations, without reassigning other rows.
+        const dimension = options.slice(0, optionIndex).filter(o => o.values.length).length;
+        const key = (["option1_value", "option2_value", "option3_value"] as const)[dimension];
+        onOptionsChange(options.map((o, i) => i === optionIndex
+          ? { ...o, values: currentValues.map(v => v === previous ? next : v) } : o));
+        onVariantsChange(variants.map(row => row[key] === previous ? { ...row, [key]: next } : row));
+        return;
       }
-    } else if (valueIndex >= nextValues.length) {
-      if (rawValue.trim()) {
-        nextValues.push(rawValue.trim());
-      }
-    } else if (rawValue.trim()) {
-      nextValues[valueIndex] = rawValue.trim();
-    } else {
-      nextValues.splice(valueIndex, 1);
+      updateOption(optionIndex, { values: [...currentValues, next] });
+      return;
     }
-
+    setEditing(null);
+    const nextValues = [...currentValues];
+    nextValues.splice(valueIndex, 1, ...parsedValues);
     updateOption(optionIndex, { values: uniqueValues(nextValues) });
   }
 
@@ -108,24 +111,24 @@ export function VariantEditor({
 
   return (
     <div className="md:col-span-2 space-y-5">
-      <label className="flex items-center gap-3 rounded-xl border border-line bg-panel p-4 text-sm font-medium">
+      <label className="flex items-center gap-3 rounded-md border border-line bg-panel p-4 text-sm font-medium">
         <input type="checkbox" checked={enabled} disabled={readOnly} onChange={(event) => onEnabledChange(event.target.checked)} />
         {t("product.hasOptions")}
       </label>
 
       {!enabled ? (
-        <div className="rounded-xl border border-dashed border-line p-4 text-sm text-slate-500">
+        <div className="rounded-md border border-dashed border-line p-4 text-sm text-slate-500">
           {t("product.defaultVariantNotice")}
         </div>
       ) : (
         <>
           <div className="space-y-3">
             {options.map((option, index) => (
-              <div key={index} className="rounded-xl border border-line bg-white p-4">
-                <div className="grid gap-4 md:grid-cols-[220px_1fr_auto]">
+              <div key={index} className="rounded-md border border-line bg-white p-4">
+                <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] [&_label]:min-w-0">
                   <label>
                     <span className="text-sm font-medium text-slate-700">{t("product.optionName").replace("{index}", String(index + 1))}</span>
-                    <input disabled={readOnly} value={option.name} onChange={(event) => updateOption(index, { name: event.target.value })} placeholder={t("product.optionNamePlaceholder")} className="focus-ring mt-1 w-full rounded-xl border border-line px-4 py-2 text-sm shadow-sm" />
+                    <input disabled={readOnly} value={option.name} onChange={(event) => updateOption(index, { name: event.target.value })} placeholder={t("product.optionNamePlaceholder")} className="focus-ring mt-1 w-full rounded-md border border-line px-4 py-2 text-sm shadow-sm" />
                   </label>
                   <div>
                     <span className="text-sm font-medium text-slate-700">{t("product.optionValues")}</span>
@@ -137,10 +140,11 @@ export function VariantEditor({
                             <GripVertical className="h-4 w-4 text-slate-400" />
                             <input
                               disabled={readOnly}
-                              value={value}
+                              value={editing?.index === index && editing.valueIndex === valueIndex ? editing.text : value}
+                              onBlur={() => setEditing(null)}
                               onChange={(event) => updateOptionValue(index, valueIndex, event.target.value)}
                               placeholder={isNewValueRow ? t("product.addAnotherValue") : t("product.optionValuePlaceholder")}
-                              className="focus-ring w-full rounded-xl border border-line px-4 py-2 text-sm shadow-sm"
+                              className="focus-ring w-full rounded-md border border-line px-4 py-2 text-sm shadow-sm"
                             />
                             {!readOnly && !isNewValueRow ? (
                               <button type="button" aria-label={`Remove ${value}`} onClick={() => removeOptionValue(index, valueIndex)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line text-slate-500 hover:bg-red-50 hover:text-red-600">
@@ -155,7 +159,7 @@ export function VariantEditor({
                     </div>
                   </div>
                   {!readOnly && options.length > 1 && (
-                    <button type="button" onClick={() => applyOptionsChange(options.filter((_, optionIndex) => optionIndex !== index))} className="mt-6 inline-flex items-center justify-center rounded-xl border border-line px-3 py-2 text-sm shadow-sm">
+                    <button type="button" onClick={() => applyOptionsChange(options.filter((_, optionIndex) => optionIndex !== index))} className="mt-6 inline-flex items-center justify-center rounded-md border border-line px-3 py-2 text-sm shadow-sm">
                       <Trash2 className="h-4 w-4" />
                     </button>
                   )}
@@ -166,14 +170,14 @@ export function VariantEditor({
 
           {!readOnly && (
             <div className="flex flex-wrap gap-3">
-              <button type="button" disabled={options.length >= 3} onClick={() => applyOptionsChange([...options, { name: "", values: [] }])} className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold shadow-sm disabled:opacity-50">
+              <button type="button" disabled={options.length >= 3} onClick={() => applyOptionsChange([...options, { name: "", values: [] }])} className="inline-flex items-center gap-2 rounded-md border border-line bg-white px-4 py-2 text-sm font-semibold shadow-sm disabled:opacity-50">
                 <Plus className="h-4 w-4" /> {t("product.addOption")}
               </button>
             </div>
           )}
 
           {variants.length ? (
-            <div className="overflow-hidden rounded-xl border border-line">
+            <div className="overflow-x-auto rounded-lg border border-line">
               <table className="w-full text-left text-sm">
                 <thead className="bg-panel text-xs uppercase text-slate-500">
                   <tr>
@@ -234,7 +238,7 @@ export function VariantEditor({
               </table>
             </div>
           ) : (
-            <div className="rounded-xl border border-dashed border-line bg-panel p-4 text-sm text-slate-500">
+            <div className="rounded-md border border-dashed border-line bg-panel p-4 text-sm text-slate-500">
               {t("product.noVariantsYet")}
             </div>
           )}
@@ -252,7 +256,7 @@ function MoneyCellInput({ value, onChange, readOnly }: { value: string | number;
   return (
     <div className="flex overflow-hidden rounded-lg border border-line bg-white focus-within:ring-2 focus-within:ring-slate-900/10">
       <span className="flex items-center border-r border-line bg-panel px-2 text-xs font-semibold text-slate-500">$</span>
-      <input type="number" disabled={readOnly} value={value} onChange={(event) => onChange(event.target.value)} className="w-full border-0 px-2 py-1 text-sm outline-none disabled:bg-panel" />
+      <input type="number" step="0.01" disabled={readOnly} value={value} onChange={(event) => onChange(event.target.value)} className="w-full border-0 px-2 py-1 text-sm outline-none disabled:bg-panel" />
     </div>
   );
 }
@@ -303,7 +307,7 @@ function CompareAtPriceHelp() {
   return (
     <span className="group relative inline-flex">
       <HelpCircle className="h-4 w-4 cursor-help text-slate-400" />
-      <span className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 hidden w-72 -translate-x-1/2 rounded-xl border border-line bg-ink px-3 py-2 text-xs font-medium normal-case text-white shadow-xl group-hover:block group-focus-within:block">
+      <span className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 hidden w-72 -translate-x-1/2 rounded-md border border-line bg-ink px-3 py-2 text-xs font-medium normal-case text-white shadow-xl group-hover:block group-focus-within:block">
         {t("product.compareAtPriceHelp")}
       </span>
     </span>
@@ -317,7 +321,7 @@ function updateVariant(variants: VariantRow[], index: number, patch: Partial<Var
 function buildVariantsFromOptions(options: ProductOption[], existingVariants: VariantRow[], basePrice: number, baseSku: string, baseStock: number) {
   const cleanOptions = options
     .map((option) => ({ name: option.name.trim(), values: parseOptionValues(option.values.join("\n")) }))
-    .filter((option) => option.name && option.values.length);
+    .filter((option) => option.values.length);
 
   if (!cleanOptions.length) return [];
 

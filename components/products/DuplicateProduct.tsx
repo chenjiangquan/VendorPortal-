@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { createClient } from "@/lib/supabase/client";
 import { Copy, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
@@ -8,14 +10,37 @@ export function DuplicateProduct({
   id,
   title,
   expanded = false,
+  vendorId,
+  disabled,
 }: {
-  id: string;
-  title: string;
+  id?: string;
+  title?: string;
+  vendorId?: string;
+  disabled?: boolean;
   expanded?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<{id:string;title:string}[] | null>(null);
+  const [selected, setSelected] = useState<{id:string;title:string}>();
+  const source = id ? {id, title: title ?? ""} : selected;
+  useEffect(() => {
+    if (!open || !vendorId || selected) return;
+    let active = true;
+    setResults(null);
+    const timer = setTimeout(async () => {
+      const { data, error } = await createClient().from("vendor_products").select("id,title")
+        .eq("vendor_id", vendorId).neq("status","archived").ilike("title","%" + query.trim() + "%")
+        .order("updated_at",{ascending:false}).limit(20);
+      if (active) {
+        setResults(data ?? []);
+        setError(error?.message ?? "");
+      }
+    }, 200);
+    return () => { active = false; clearTimeout(timer); };
+  }, [open, vendorId, query, selected]);
   const router = useRouter();
   const { language, t } = useI18n();
   const zh = language === "zh";
@@ -24,17 +49,21 @@ export function DuplicateProduct({
     <>
       <button
         title={label}
-        aria-label={label + ": " + title}
+        type="button"
+        disabled={disabled}
+        aria-label={title ? label + ": " + title : label}
         className="inline-flex items-center gap-2 rounded p-2 text-sm text-emerald-900 hover:bg-emerald-50"
         onClick={() => {
           setError("");
+          setSelected(undefined);
+          setQuery("");
           setOpen(true);
         }}
       >
         <Copy size={17} />
         {expanded && label}
       </button>
-      {open && (
+      {open && createPortal(
         <dialog
           ref={(el) => {
             if (el && !el.open) el.showModal();
@@ -50,12 +79,12 @@ export function DuplicateProduct({
             className="space-y-5"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (busy) return;
+              if (busy || !source) return;
               const fd = new FormData(e.currentTarget);
               setBusy(true);
               setError("");
               try {
-                const res = await fetch("/api/vendor/products/" + id + "/duplicate", {
+                const res = await fetch("/api/vendor/products/" + source.id + "/duplicate", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
@@ -85,6 +114,16 @@ export function DuplicateProduct({
                 <X size={18} />
               </button>
             </div>
+            {!source ? <>
+              <input autoFocus type="search" className="w-full rounded-md border border-line p-2"
+                value={query} onChange={e=>setQuery(e.target.value)} placeholder={zh ? "搜索产品标题" : "Search by title"}/>
+              <div className="max-h-72 divide-y divide-line overflow-auto">
+                {!results ? "…" : results.length === 0 ? (zh ? "未找到产品" : "No products found") :
+                  results.map(item => <button type="button" key={item.id}
+                    className="block w-full break-words p-2 text-left hover:bg-panel"
+                    onClick={()=>setSelected(item)}>{item.title}</button>)}
+              </div>
+            </> : <>
             <label className="block">
               {t("product.title")}
               <input
@@ -93,7 +132,7 @@ export function DuplicateProduct({
                 maxLength={255}
                 required
                 className="mt-2 w-full rounded-md border border-line p-2"
-                defaultValue={title.slice(0, 245) + (zh ? " (副本)" : " (Copy)")}
+                defaultValue={source.title.slice(0, 245) + (zh ? " (副本)" : " (Copy)")}
               />
             </label>
             <label className="flex items-center gap-2">
@@ -109,6 +148,7 @@ export function DuplicateProduct({
                 ? "副本保存为独立草稿，保留规格和价格，清空 SKU、条码及 Shopify 关联。"
                 : "New draft with the same variants and prices. SKUs, barcodes and Shopify links are cleared."}
             </p>
+            </>}
             {error && (
               <p role="alert" className="whitespace-normal text-red-700">
                 {error}
@@ -118,15 +158,15 @@ export function DuplicateProduct({
               <button type="button" disabled={busy} onClick={() => setOpen(false)}>
                 {t("common.cancel")}
               </button>
-              <button
+              {source && <button
                 disabled={busy}
                 className="rounded-md bg-[#103f27] px-4 py-2 text-white disabled:opacity-50"
               >
                 {busy ? "…" : label}
-              </button>
+              </button>}
             </div>
           </form>
-        </dialog>
+        </dialog>, document.body
       )}
     </>
   );

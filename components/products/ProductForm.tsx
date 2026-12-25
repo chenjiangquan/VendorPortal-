@@ -1,8 +1,10 @@
 "use client";
 
+import { useProductDraft } from "./useProductDraft";
+import { DuplicateProduct } from "./DuplicateProduct";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { HelpCircle, Lock, Plus, Save, Send, Trash2 } from "lucide-react";
+import { HelpCircle, ImageIcon, Plus, Save, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ProductImageDraft, ProductImageUploader } from "@/components/products/ProductImageUploader";
 import { ProductOption, VariantEditor, VariantRow } from "@/components/products/VariantEditor";
@@ -14,16 +16,26 @@ import { inferProductType } from "@/lib/product-type";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n";
 
-export function ProductForm({ product, mode = "create", readOnly = false, vendorId }: { product?: any; mode?: "create" | "edit" | "change-request"; readOnly?: boolean; vendorId?: string }) {
+export function ProductForm({ product, mode = "create", readOnly = false, vendorId, revision }: { revision?: string; product?: any; mode?: "create" | "edit" | "change-request"; readOnly?: boolean; vendorId?: string }) {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const zh = language === "zh";
+  const [uploading, setUploading] = useState(false);
+  const [sku, setSku] = useState<string>(product?.sku ?? "");
+  const [checked, setChecked] = useState(false);
+  const lock = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const [saving, setSaving] = useState(false);
+  const createdId = useRef<string | null>(null);
   const initialDescription = useMemo(() => normaliseDescriptionData(product?.description_data), [product?.description_data]);
-  const initialImages = useMemo<ProductImageDraft[]>(() => product?.product_images ?? [], [product?.product_images]);
+  const initialImages = useMemo<ProductImageDraft[]>(() => [...(product?.product_images ?? [])].sort((a,b) => a.position - b.position), [product?.product_images]);
   const [title, setTitle] = useState(product?.title ?? "");
-  const [overviewText, setOverviewText] = useState(initialDescription.overview.join("\n"));
-  const [details, setDetails] = useState(initialDescription.details);
-  const [category, setCategory] = useState(product?.category ?? "");
+  const [overviewText, setOverviewText] = useState<string>(product?.overview ?? initialDescription.overview.join("\n"));
+  const [details, setDetails] = useState<DescriptionData["details"]>(product?.details ?? initialDescription.details);
+  const [selection, setSelection] = useState({
+    category: product?.category ?? "", category_id: product?.category_id ?? "", shopify_category_id: product?.shopify_category_id ?? ""
+  });
+  const { category } = selection;
   const [imageCount, setImageCount] = useState(initialImages.length);
   const [productImages, setProductImages] = useState<ProductImageDraft[]>(initialImages);
   const [hasVariants, setHasVariants] = useState(Boolean(product?.has_variants));
@@ -35,6 +47,18 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   const endpoint = mode === "create" ? "/api/vendor/products" : `/api/vendor/products/${product.id}`;
   const isChangeRequest = mode === "change-request";
   const productType = useMemo(() => inferProductType(title, category), [title, category]);
+
+  const temporary = productImages.some(image => image.is_temporary);
+  const snapshot = JSON.stringify({
+    title, overview: overviewText, details, ...selection, sku, price: mainPrice,
+    compare_at_price: mainCompareAtPrice, stock: mainStock, has_variants: hasVariants,
+    options, product_variants: variants, product_images: productImages.filter(image => !image.is_temporary)
+  });
+  const draft = useProductDraft(snapshot, revision, mode === "create", saving || uploading, temporary,
+    zh ? "更改尚未保存或上传未完成，确定离开？" : "Changes or uploads are still pending. Leave this page?");
+  const status: Record<string, string> = zh
+    ? { dirty:"尚未保存", saving:"自动保存中…", restored:"已恢复云端草稿", saved:"草稿已自动保存", failed:"自动保存失败，请重试", conflict:"草稿已更改，请刷新页面" }
+    : { dirty:"Unsaved changes", saving:"Saving…", restored:"Draft restored", saved:"Draft autosaved", failed:"Autosave failed. Please retry.", conflict:"Draft changed. Reload the page." };
 
   function buildPayload(formData: FormData, imagesForPayload = productImages, includeImageSnapshot = isChangeRequest, normaliseForSubmit = false) {
     const rawDescriptionData: DescriptionData = {
@@ -85,13 +109,41 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
     };
   }
 
-  async function save(formData: FormData, submit = false) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (readOnly || lock.current || uploading || createdId.current) return;
+    lock.current = true;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const formData = new FormData(event.currentTarget);
+    setSaving(true);
+    try {
+      const submit = submitter?.getAttribute("value") === "submit";
+      if (title.trim().length < 3 && !submit) { toast.error(translateClientError(issues[0], t)); return; }
+      if (submit || isChangeRequest) {
+        setChecked(true);
+        if (issues.length) {
+          toast.error(translateClientError(issues[0], t));
+          return;
+        }
+      }
+      await save(formData, submit);
+    } finally {
+      if (!createdId.current) { lock.current = false; setSaving(false); }
+    }
+  }
+
+  async function save(formData: FormData, submit: boolean) {
     const compareAtPriceError = validateCompareAtPrice(hasVariants, mainPrice, mainCompareAtPrice, variants);
     if (compareAtPriceError) {
       toast.error(translateClientError(compareAtPriceError, t));
       return;
     }
 
+    let version;
+    if (mode === "create") {
+      try { version = await draft.flush(); }
+      catch { toast.error(zh ? "请检查草稿保存状态" : "Check the draft save status."); return; }
+    }
     let imagesForPayload = productImages;
     let uploadedTemporaryPaths: string[] = [];
     try {
@@ -107,7 +159,8 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
       return;
     }
 
-    const { descriptionData, payload } = buildPayload(formData, imagesForPayload, isChangeRequest, submit || isChangeRequest);
+    const { payload } = buildPayload(formData, imagesForPayload, isChangeRequest, submit || isChangeRequest);
+    if (version) payload.revision = version;
     if (isChangeRequest) {
       const { response: res, json } = await requestApiJson("/api/vendor/product-requests", {
         method: "POST",
@@ -128,18 +181,12 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
         return;
       }
       toast.success(t("product.updateSent"));
+      draft.finish();
       router.push(`/vendor/products/${product.id}`);
       router.refresh();
       return;
     }
 
-    if (submit) {
-      const validationError = validateForSubmit(formData, descriptionData, imageCount, hasVariants, variants, mainPrice, mainStock);
-      if (validationError) {
-        toast.error(translateClientError(validationError, t));
-        return;
-      }
-    }
 
     if (submit && mode !== "create") {
       const { response: submitRes, json: submitJson } = await requestApiJson(`/api/vendor/products/${product.id}/submit`, {
@@ -156,6 +203,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
         return;
       }
       toast.success(t("product.sent"));
+      draft.finish();
       router.push(`/vendor/products/${product.id}`);
       router.refresh();
       return;
@@ -171,11 +219,15 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
       return;
     }
     const id = json.product?.id ?? product?.id;
+    if (!id) { toast.error(status.failed); return; }
+    draft.finish();
+    if (mode === "create") createdId.current = id;
     if (submit) {
       const { response: submitRes, json: submitJson } = await requestApiJson(`/api/vendor/products/${id}/submit`, { method: "POST" }, "Could not submit product. Please check your connection and try again.");
       if (!submitRes?.ok) {
         console.error(submitJson.details ?? submitJson.error);
         toast.error(formatApiError(submitJson, "Could not submit product.", t));
+        router.replace(`/vendor/products/${id}`);
         return;
       }
       toast.success(t("product.sent"));
@@ -191,6 +243,9 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
     if (!confirmed) return;
 
     if (!product?.id) {
+      setSaving(true);
+      try { await draft.discard(); } catch { setSaving(false); toast.error(status.failed); return; }
+      draft.finish();
       await cleanupUploadedTemporaryImages(productImages.flatMap((image) => image.storage_path && !image.is_temporary ? [image.storage_path] : []));
       toast.success(t("product.discarded"));
       router.push("/vendor/products");
@@ -207,16 +262,51 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
       return;
     }
 
+    draft.finish();
     toast.success(json.requestCount ? t("product.deleteRequestSubmitted") : t("product.deleted"));
     router.push("/vendor/products");
     router.refresh();
   }
 
+  const issues = validateForSubmit(title, { overview: normaliseOverviewLines(overviewText), details }, imageCount, hasVariants, variants, mainPrice, mainStock);
+  const compareIssue = validateCompareAtPrice(hasVariants, mainPrice, mainCompareAtPrice, variants);
+  if (compareIssue) issues.push(compareIssue);
+  if (hasVariants && options.some(option => option.values.length && !option.name.trim())) issues.push(zh ? "请填写规格名称" : "Enter an option name.");
+  const cover = productImages[0];
+  const prices = (hasVariants ? variants.map(row => Number(row.price)) : [Number(mainPrice)]).filter(p => p > 0);
+  const range = prices.length ? [...new Set([Math.min(...prices), Math.max(...prices)])].map(p => "$" + p.toFixed(2)).join(" – ") : "—";
   const basePrice = Number(product?.price ?? 0);
   const baseStock = Number(product?.stock ?? 0);
 
   return (
-    <form ref={formRef} className="space-y-5">
+    <form ref={formRef} onSubmit={handleSubmit} aria-busy={saving}>
+      <fieldset disabled={saving} className="min-w-0 space-y-5">
+      {!readOnly && (
+        <div className="sticky top-0 z-10 mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-panel py-3 md:top-16">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-xl font-semibold">{mode === "create" ? t("product.addProduct") : t("product.basicInfo")}</h2>
+            <span role="status" className={["conflict","failed"].includes(draft.state) ? "text-sm text-red-700" : "text-xs text-stone-600"}>
+              {saving ? "…" : temporary ? (zh ? "AI 图片需手动保存" : "Save to keep AI images") : status[draft.state]}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            {mode === "create" && <DuplicateProduct vendorId={vendorId} expanded disabled={saving || uploading || temporary || ["dirty","saving","failed","conflict"].includes(draft.state)} />}
+            {!isChangeRequest && <>
+              <button type="button" disabled={uploading} title={t("product.deleteProduct")} onClick={deleteProduct} className="rounded-md p-2 text-stone-500 hover:bg-red-50 hover:text-red-700"><Trash2 size={17}/></button>
+              <button type="submit" formNoValidate disabled={uploading} className="inline-flex items-center gap-2 rounded-md border border-line bg-white px-3 py-2.5 disabled:opacity-50"><Save size={16}/>{t("product.saveDraft")}</button>
+            </>}
+            <button type="submit" formNoValidate value="submit" disabled={uploading} className="inline-flex items-center gap-2 rounded-md bg-[#103f27] px-4 py-2.5 text-white disabled:opacity-50"><Send size={16}/>{t(isChangeRequest ? "product.submitUpdateRequest" : "product.submitToAdmin")}</button>
+          </div>
+        </div>
+      )}
+      {checked && issues.length > 0 && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          <strong>{zh ? "提交前请补全" : "Before submitting"} ({issues.length})</strong>
+          <ul className="mt-1 list-inside list-disc">{issues.map(issue => <li key={issue}>{translateClientError(issue,t)}</li>)}</ul>
+        </div>
+      )}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(350px,1fr)]">
+        <div className="min-w-0 space-y-5">
       <Section title={t("product.basicInfo")}>
         <div className="md:col-span-2">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
@@ -241,7 +331,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
             onChange={(event) => setTitle(event.target.value)}
             required
             disabled={readOnly}
-            className="focus-ring w-full rounded-xl border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel"
+            className="focus-ring w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel"
           />
         </div>
         <CategorySelector
@@ -250,11 +340,59 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
           defaultShopifyCategoryId={product?.shopify_category_id}
           disabled={readOnly}
           className=""
-          onChange={(selected) => setCategory(selected.category)}
+          onChange={setSelection}
         />
         <ProductTypeAutoField value={productType} />
       </Section>
 
+      <Section title={t("product.images") + "  " + imageCount + "/12"}>
+        <ProductImageUploader
+          productId={isChangeRequest ? undefined : product?.id}
+          vendorId={product?.vendor_id ?? vendorId ?? ""}
+          existing={productImages}
+          readOnly={readOnly}
+          staging={isChangeRequest}
+          onUploading={setUploading}
+          onChange={setImageCount}
+          onImagesChange={setProductImages}
+          aiTitle={title}
+        />
+        {isChangeRequest && <p className="md:col-span-2 text-sm text-slate-500">{t("image.review")}</p>}
+      </Section>
+
+      <Section title={t("product.pricingInventory")}>
+        {hasVariants && <p className="md:col-span-2 rounded-md bg-amber-50 p-3 text-sm font-medium text-amber-800">{t("product.variantPriceNotice")}</p>}
+        <MoneyField name="price" label={t("product.price")} requiredMark={!hasVariants} value={mainPrice} placeholder={hasVariants ? t("product.variantPrices") : undefined} onChange={(event) => setMainPrice(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
+        <MoneyField name="compare_at_price" label={t("product.compareAtPrice")} help={<CompareAtPriceHelp />} value={mainCompareAtPrice} placeholder={hasVariants ? t("product.variantOriginal") : undefined} onChange={(event) => setMainCompareAtPrice(event.target.value)} disabled={readOnly || hasVariants} />
+        <Field name="sku" label={t("product.sku")} value={sku} onChange={event => setSku(event.target.value)} disabled={readOnly} />
+        <Field name="stock" label={t("product.stock")} requiredMark={!hasVariants} type="number" value={mainStock} placeholder={hasVariants ? t("product.variantStock") : undefined} onChange={(event) => setMainStock(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
+      </Section>
+
+      <Section title={t("product.variants")}>
+        <VariantEditor
+          enabled={hasVariants}
+          options={options}
+          variants={variants}
+          basePrice={Number(mainPrice || basePrice || 0)}
+          baseSku={sku}
+          baseStock={Number(mainStock || baseStock || 0)}
+          readOnly={readOnly}
+          onEnabledChange={setHasVariants}
+          onOptionsChange={setOptions}
+          onVariantsChange={setVariants}
+        />
+      </Section>
+        </div>
+        <div className="min-w-0 space-y-5">
+          <Section title={zh ? "商品预览" : "Product preview"}>
+            <div className="md:col-span-2 min-w-0">
+              <div className="flex aspect-[16/10] items-center justify-center overflow-hidden rounded-md bg-panel">
+                {cover ? <img src={cover.url} alt={cover.alt_text || title} className="h-full w-full object-contain"/> : <ImageIcon size={36} className="text-stone-400"/>}
+              </div>
+              <h3 className="mt-3 break-words text-lg font-semibold">{title || t("product.title")}</h3>
+              <p className="font-medium text-[#103f27]">{range}</p>
+            </div>
+          </Section>
       <Section title={t("product.description")}>
         <div className="md:col-span-2">
           <label>
@@ -279,100 +417,40 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
               onChange={(event) => setOverviewText(event.target.value)}
               disabled={readOnly}
               rows={5}
-              className="focus-ring mt-1 w-full rounded-xl border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel"
+              className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel"
             />
           </label>
           <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
             <p className="text-sm text-slate-500">{t("product.overviewHelp")}</p>
           </div>
         </div>
+      </Section>
+
+          <section className="rounded-lg border border-line bg-white p-5">
         <DetailsTable details={details} readOnly={readOnly} onChange={setDetails} />
-      </Section>
-
-      <Section title={t("product.pricingInventory")}>
-        {hasVariants && <p className="md:col-span-2 rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-800">{t("product.variantPriceNotice")}</p>}
-        <MoneyField name="price" label={t("product.price")} requiredMark={!hasVariants} value={mainPrice} placeholder={hasVariants ? t("product.variantPrices") : undefined} onChange={(event) => setMainPrice(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
-        <MoneyField name="compare_at_price" label={t("product.compareAtPrice")} help={<CompareAtPriceHelp />} value={mainCompareAtPrice} placeholder={hasVariants ? t("product.variantOriginal") : undefined} onChange={(event) => setMainCompareAtPrice(event.target.value)} disabled={readOnly || hasVariants} />
-        <Field name="sku" label={t("product.sku")} defaultValue={product?.sku} disabled={readOnly} />
-        <Field name="stock" label={t("product.stock")} requiredMark={!hasVariants} type="number" value={mainStock} placeholder={hasVariants ? t("product.variantStock") : undefined} onChange={(event) => setMainStock(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
-      </Section>
-
-      <Section title={t("product.images")}>
-        <ProductImageUploader
-          productId={isChangeRequest ? undefined : product?.id}
-          vendorId={product?.vendor_id ?? vendorId ?? ""}
-          existing={productImages}
-          readOnly={readOnly}
-          staging={isChangeRequest}
-          onChange={setImageCount}
-          onImagesChange={setProductImages}
-          aiTitle={title}
-        />
-        {isChangeRequest && <p className="md:col-span-2 text-sm text-slate-500">{t("image.review")}</p>}
-      </Section>
-
-      <Section title={t("product.variants")}>
-        <VariantEditor
-          enabled={hasVariants}
-          options={options}
-          variants={variants}
-          basePrice={Number(mainPrice || basePrice || 0)}
-          baseSku={product?.sku ?? ""}
-          baseStock={Number(mainStock || baseStock || 0)}
-          readOnly={readOnly}
-          onEnabledChange={(enabled) => {
-            if (enabled) {
-              setMainPrice("0");
-              setMainCompareAtPrice("");
-              setMainStock("0");
-            }
-            setHasVariants(enabled);
-          }}
-          onOptionsChange={setOptions}
-          onVariantsChange={setVariants}
-        />
-        {!readOnly && hasVariants && (
-          <div className="md:col-span-2">
-            <button formAction={(fd) => save(fd)} className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold shadow-sm">
-              {t("product.saveVariants")}
-            </button>
-          </div>
-        )}
-      </Section>
-
-      {!readOnly && (
-        <>
-          <div className="flex gap-3">
-            {isChangeRequest ? (
-              <button formAction={(fd) => save(fd)} className="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm"><Send className="h-4 w-4" />{t("product.submitUpdateRequest")}</button>
-            ) : (
-              <>
-                <button formAction={(fd) => save(fd)} className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold shadow-sm"><Save className="h-4 w-4" />{t("product.saveDraft")}</button>
-                <button formAction={(fd) => save(fd, true)} className="inline-flex items-center gap-2 rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm"><Send className="h-4 w-4" />{t("product.submitToAdmin")}</button>
-                <button type="button" onClick={deleteProduct} className="inline-flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 shadow-sm transition hover:bg-red-100"><Trash2 className="h-4 w-4" />{t("product.deleteProduct")}</button>
-              </>
-            )}
-          </div>
-        </>
-      )}
+          </section>
+        </div>
+      </div>
+      </fieldset>
     </form>
   );
 }
 
-function validateForSubmit(formData: FormData, descriptionData: DescriptionData, imageCount: number, hasVariants: boolean, variants: VariantRow[], mainPrice: string, mainStock: string) {
-  if (!String(formData.get("title") ?? "").trim()) return "Please complete Title before submitting.";
-  if (!descriptionData.overview.length) return "Please complete Product Overview before submitting.";
-  if (!hasVariants && Number(mainPrice || 0) <= 0) return "Please complete Price before submitting.";
-  if (!hasVariants && Number(mainStock || -1) < 0) return "Please complete Stock before submitting.";
-  if (hasVariants && !variants.length) return "Please add at least one variant.";
-  if (hasVariants && variants.some((variant) => variant.price === null || variant.price === undefined || Number(variant.price) <= 0)) return "Please complete price for all variants before submitting.";
-  if (hasVariants && variants.some((variant) => variant.stock === null || variant.stock === undefined || Number(variant.stock) < 0)) return "Please complete stock for all variants before submitting.";
-  if (imageCount < 1) return "Please add at least one product image.";
+function validateForSubmit(title: string, descriptionData: DescriptionData, imageCount: number, hasVariants: boolean, variants: VariantRow[], mainPrice: string, mainStock: string) {
+  const issues: string[] = [];
+  if (title.trim().length < 3) issues.push("Please complete Title before submitting.");
+  if (!descriptionData.overview.length) issues.push("Please complete Product Overview before submitting.");
+  if (!hasVariants && Number(mainPrice || 0) <= 0) issues.push("Please complete Price before submitting.");
+  if (!hasVariants && (!Number.isInteger(Number(mainStock)) || Number(mainStock || -1) < 0)) issues.push("Please complete Stock before submitting.");
+  if (hasVariants && !variants.length) issues.push("Please add at least one variant.");
+  if (hasVariants && variants.some((variant) => variant.price === null || variant.price === undefined || Number(variant.price) <= 0)) issues.push("Please complete price for all variants before submitting.");
+  if (hasVariants && variants.some((variant) => variant.stock === null || variant.stock === undefined || !Number.isInteger(Number(variant.stock)) || Number(variant.stock) < 0)) issues.push("Please complete stock for all variants before submitting.");
+  if (imageCount < 1) issues.push("Please add at least one product image.");
   const missing = ["Colour", "Material", "Assembly"].filter((label) => !descriptionData.details.find((row) => row.label === label)?.value.trim());
-  if (missing.length) return "Please complete Colour, Material and Assembly in Details.";
+  if (missing.length) issues.push("Please complete Colour, Material and Assembly in Details.");
   const incompleteCustomRow = descriptionData.details.find((row) => !row.locked && row.label.trim() && !row.value.trim());
-  if (incompleteCustomRow) return "Please complete or remove empty detail rows.";
-  return null;
+  if (incompleteCustomRow) issues.push("Please complete or remove empty detail rows.");
+  return issues;
 }
 
 function validateCompareAtPrice(hasVariants: boolean, mainPrice: string, mainCompareAtPrice: string, variants: VariantRow[]) {
@@ -507,27 +585,25 @@ function DetailsTable({ details, readOnly, onChange }: { details: DescriptionDat
       <div className="mb-3 flex items-center justify-between">
         <h3 className="font-medium text-ink">{t("product.detailsTable")}</h3>
         {!readOnly && (
-          <button type="button" onClick={() => onChange([...details, { id: createDetailRowId(), label: "", value: "" }])} className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold shadow-sm">
+          <button type="button" onClick={() => onChange([...details, { id: createDetailRowId(), label: "", value: "" }])} className="inline-flex items-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-semibold shadow-sm">
             <Plus className="h-4 w-4" /> {t("product.addDetailRow")}
           </button>
         )}
       </div>
       <div className="space-y-3">
         {details.map((row) => (
-          <div key={row.id} className="grid gap-3 md:grid-cols-[220px_1fr_auto]">
+          <div key={row.id} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] gap-2 [&_label]:min-w-0">
             <label>
               <span className="text-sm font-medium text-slate-700">{t("product.label")}</span>
-              <input value={row.label} disabled={readOnly || row.locked} placeholder="e.g. Dimensions" onChange={(event) => update(row.id, { label: event.target.value })} className="focus-ring mt-1 w-full rounded-xl border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
+              <input value={row.label} disabled={readOnly || row.locked} placeholder="e.g. Dimensions" onChange={(event) => update(row.id, { label: event.target.value })} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
             </label>
             <label>
               <span className="text-sm font-medium text-slate-700">{t("product.value")} {row.locked && <span className="text-red-500">*</span>}</span>
-              <input value={row.value} disabled={readOnly} placeholder={detailValuePlaceholder(row)} title={detailValueTitle(row)} onChange={(event) => update(row.id, { value: event.target.value })} className="focus-ring mt-1 w-full rounded-xl border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
+              <input value={row.value} disabled={readOnly} placeholder={detailValuePlaceholder(row)} title={detailValueTitle(row)} onChange={(event) => update(row.id, { value: event.target.value })} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" />
             </label>
             <div className="mt-6 flex items-center justify-center">
-              {row.locked ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600"><Lock className="h-3 w-3" /> {t("product.required")}</span>
-              ) : !readOnly ? (
-                <button type="button" onClick={() => onChange(details.filter((detail) => detail.id !== row.id))} className="rounded-xl border border-line bg-white p-2 shadow-sm"><Trash2 className="h-4 w-4" /></button>
+              {!row.locked && !readOnly ? (
+                <button type="button" onClick={() => onChange(details.filter((detail) => detail.id !== row.id))} className="rounded-md border border-line bg-white p-2 shadow-sm"><Trash2 className="h-4 w-4" /></button>
               ) : null}
             </div>
           </div>
@@ -557,7 +633,7 @@ function detailValueTitle(row: DescriptionData["details"][number]) {
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="rounded-2xl border border-line bg-white p-6 shadow-sm"><h2 className="mb-4 font-semibold">{title}</h2><div className="grid gap-4 md:grid-cols-2">{children}</div></section>;
+  return <section className="min-w-0 rounded-lg border border-line bg-white p-5"><h2 className="mb-4 font-semibold">{title}</h2><div className="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">{children}</div></section>;
 }
 
 function LabelText({ label, required }: { label: string; required?: boolean }) {
@@ -567,7 +643,7 @@ function LabelText({ label, required }: { label: string; required?: boolean }) {
 function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string; name: string; requiredMark?: boolean }) {
   const { label, requiredMark, ...rest } = props;
   const inputProps = "value" in rest ? rest : { ...rest, defaultValue: rest.defaultValue ?? "" };
-  return <label><LabelText label={label} required={requiredMark} /><input {...inputProps} className="focus-ring mt-1 w-full rounded-xl border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" /></label>;
+  return <label><LabelText label={label} required={requiredMark} /><input {...inputProps} className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-4 py-2 text-sm shadow-sm disabled:bg-panel" /></label>;
 }
 
 function ProductTypeAutoField({ value }: { value: string }) {
@@ -580,7 +656,7 @@ function ProductTypeAutoField({ value }: { value: string }) {
         value={value}
         readOnly
         placeholder={t("product.productTypePlaceholder")}
-        className="mt-1 w-full rounded-xl border border-line bg-panel px-4 py-2 text-sm text-slate-700 shadow-sm"
+        className="mt-1 w-full rounded-md border border-line bg-panel px-4 py-2 text-sm text-slate-700 shadow-sm"
       />
       <span className="mt-1 block text-xs text-slate-500">{t("product.productTypeHelp")}</span>
     </label>
@@ -595,7 +671,7 @@ function MoneyField(props: React.InputHTMLAttributes<HTMLInputElement> & { label
         <LabelText label={label} required={requiredMark} />
         {help}
       </span>
-      <div className="mt-1 flex overflow-hidden rounded-xl border border-line bg-white shadow-sm focus-within:ring-2 focus-within:ring-slate-900/10">
+      <div className="mt-1 flex overflow-hidden rounded-md border border-line bg-white shadow-sm focus-within:ring-2 focus-within:ring-slate-900/10">
         <span className="flex items-center border-r border-line bg-panel px-3 text-sm font-semibold text-slate-500">$</span>
         <input {...rest} type="number" step={rest.step ?? "0.01"} className="w-full border-0 bg-white px-3 py-2 text-sm outline-none disabled:bg-panel" />
       </div>
@@ -608,7 +684,7 @@ function CompareAtPriceHelp() {
   return (
     <span className="group relative inline-flex">
       <HelpCircle className="h-4 w-4 cursor-help text-slate-400" />
-      <span className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 hidden w-72 -translate-x-1/2 rounded-xl border border-line bg-ink px-3 py-2 text-xs font-medium text-white shadow-xl group-hover:block group-focus-within:block">
+      <span className="pointer-events-none absolute left-1/2 top-full z-30 mt-2 hidden w-72 -translate-x-1/2 rounded-md border border-line bg-ink px-3 py-2 text-xs font-medium text-white shadow-xl group-hover:block group-focus-within:block">
         {t("product.compareAtPriceHelp")}
       </span>
     </span>

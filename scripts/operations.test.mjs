@@ -103,6 +103,7 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
       "015_operations",
       "016_order_assignment",
       "017_vendor_workspace",
+      "018_atomic_product_draft",
     ]) {
       await db.exec(
         readFileSync("supabase/migrations/" + name + ".sql", "utf8").replace(
@@ -113,6 +114,24 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     }
     const one = async (sql, args = []) => (await db.query(sql, args)).rows[0];
     await one("insert into vendors(id,company_name,email) values($1,'A','a@example.org')", [vendor.id]);
+    const revision = crypto.randomUUID();
+    await one("insert into product_autosaves values($1,$2,'{}')", [vendor.id, revision]);
+    const createDraft = (photos) => one("select create_vendor_draft($1,null,$2,$3,$4,$5) product", [
+      vendor.id, JSON.stringify({ title: "Atomic draft", price: 199.99, stock: 14, tags: ["Oak"] }),
+      JSON.stringify([{ sku: "test-180", stock: 14, price: 199.99 }]), JSON.stringify(photos), revision,
+    ]);
+    const photo = { url: "https://example.org/01.jpg" };
+    await assert.rejects(createDraft([photo, { url: null }]), /null value.*url/);
+    for (const table of ["vendor_products", "product_variants", "product_images", "activity_logs"]) {
+      assert.equal((await one(`select count(*)::int n from ${table}`)).n, 0, table);
+    }
+    const { product } = await createDraft([photo]);
+    await assert.rejects(createDraft([photo]), /Draft changed/);
+    assert.equal((await one("select count(*)::int n from product_autosaves")).n, 0);
+    assert.equal(product.status, "draft");
+    assert.deepEqual(product.tags, ["Oak"]);
+    assert.equal((await one("select sku from product_variants where product_id=$1", [product.id])).sku, "test-180");
+    assert.equal((await one("select url from product_images where product_id=$1", [product.id])).url, photo.url);
     const doc = JSON.stringify({
       ...group().product,
       pending_images: [{ url: "https://example.org/a.jpg", position: 0 }],
