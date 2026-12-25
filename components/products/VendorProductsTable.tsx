@@ -8,6 +8,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useI18n } from "@/lib/i18n";
 import { getDisplayPrice } from "@/lib/product-pricing";
 import { formatDate } from "@/lib/utils";
+import { DuplicateProduct } from "./DuplicateProduct";
 
 type VendorProductRow = {
   id: string;
@@ -191,6 +192,7 @@ export function VendorProductsTable({
               <th className="px-4 py-3">{t("product.stock")}</th>
               <th className="px-4 py-3">{t("product.status")}</th>
               <SortableHeader label={t("product.created")} field="created_at" status={status} sort={sort} direction={direction} />
+              <th aria-label="Duplicate" />
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -214,6 +216,7 @@ export function VendorProductsTable({
                   <td className="px-4 py-3">{product.stock}</td>
                   <td className="px-4 py-3"><StatusBadge status={product.status} label={product.status === "shopify_draft" ? t("product.statusLive") : undefined} /></td>
                   <td className="px-4 py-3">{formatDate(product.created_at)}</td>
+                  <td className="px-2" onClick={event=>event.stopPropagation()}><DuplicateProduct id={product.id} title={product.title}/></td>
                 </tr>
               );
             })}

@@ -8,10 +8,12 @@ import { useI18n } from "@/lib/i18n";
 
 type Product = {id:string; title:string; sku:string|null; status:string; product_images:{url:string}[]};
 
-export function VendorOverview({products,total,open,drafts,rejected,failed}:{
+export function VendorOverview({products,total,open,drafts,rejected,failed,children,latest}:{
+  latest:{id:string;shopify_order_name:string;ordered_at:string;currency:string;vendor_subtotal:number;financial_status:string;status:string}[];
+  children:React.ReactNode;
   products:Product[]; total:number|null; open:number|null; drafts:number|null; rejected:number|null; failed:boolean;
 }) {
-  const {t}=useI18n();
+  const {t,language}=useI18n();
   const {inbox}=usePortalMessages();
   const counts = [
     {icon:Package,label:t("overview.products"),value:total,href:"/vendor/products"},
@@ -38,6 +40,19 @@ export function VendorOverview({products,total,open,drafts,rejected,failed}:{
         <div><p className="text-sm text-stone-600">{label}</p><p className="mt-1 text-3xl font-semibold tabular-nums">{value??"–"}</p></div>
       </Link>)}
     </section>
+    {children}
+    {!!latest.length&&<section className="divide-y divide-line rounded-lg border border-line bg-white px-5">
+      <div className="flex items-center justify-between py-4">
+        <h3 className="font-semibold">{language==="zh"?"最近订单":"Recent orders"}</h3>
+        <Link className="text-sm text-emerald-900" href="/vendor/orders">{t("overview.all")}</Link>
+      </div>
+      {latest.map(o=><Link key={o.id} href={"/vendor/orders/"+o.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+        <strong>{o.shopify_order_name}</strong>
+        <span className="text-stone-500">{o.ordered_at?.slice(0,10)}</span>
+        <StatusBadge status={o.status==="cancelled"?o.status:o.financial_status}/>
+        <span className="ml-auto font-medium">{new Intl.NumberFormat(language,{style:"currency",currency:o.currency||"GBP"}).format(o.vendor_subtotal)}</span>
+      </Link>)}
+    </section>}
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.85fr)_minmax(18rem,1fr)]">
       <section className="min-w-0 rounded-lg border border-line bg-white px-5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-5">

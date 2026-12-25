@@ -30,7 +30,7 @@ function ResetPasswordForm() {
     if (code) {
       const { auth } = createBrowserClient(url, key, { isSingleton: false, auth: { detectSessionInUrl: false } });
       if ((await auth.exchangeCodeForSession(code)).data.session) recovery.current = auth;
-    } else if (hash.get("type") === "recovery") {
+    } else if (hash.get("type") === "recovery" || hash.get("type") === "invite") {
       // Admin-triggered emails have no PKCE verifier on the vendor's device.
       const { auth } = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
       if ((await auth.getSession()).data.session) recovery.current = auth;

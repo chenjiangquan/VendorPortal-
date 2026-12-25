@@ -1,6 +1,7 @@
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { ProductChangeRequestActions } from "@/components/products/ProductChangeRequestActions";
 import { ProductForm } from "@/components/products/ProductForm";
+import { DuplicateProduct } from "@/components/products/DuplicateProduct";
 import { VendorProductDeleteButton } from "@/components/products/VendorProductDeleteButton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TranslatedText } from "@/components/ui/TranslatedText";
@@ -40,13 +41,14 @@ export default async function VendorProductDetailPage({ params, searchParams }: 
             <TranslatedText translationKey="product.draftRejectedEditableHelp" fallback="Draft and rejected products can be edited before submitting again." />
           )}
         </span>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {!isEditRequest && <DuplicateProduct key={product.id} id={product.id} title={product.title} expanded />}
           <StatusBadge status={product?.status} />
           {!isEditRequest && canDeleteLocally && <VendorProductDeleteButton productId={product.id} />}
         </div>
       </div>
       {canRequestChanges && !isEditRequest && <ProductChangeRequestActions productId={product.id} hasPendingEdit={hasPendingEdit} hasPendingDelete={hasPendingDelete} />}
-      <ProductForm product={product} mode={isEditRequest ? "change-request" : "edit"} readOnly={readOnly} />
+      <ProductForm key={product.id} product={product} mode={isEditRequest ? "change-request" : "edit"} readOnly={readOnly} />
     </DashboardShell>
   );
 }

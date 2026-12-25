@@ -8,6 +8,7 @@ import { usePortalMessages } from "./LiveChatButton";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { LanguageSelect } from "./LanguageSelect";
+import { Megaphone, Users } from "lucide-react";
 
 const adminItems = [
   { href: "/admin", labelKey: "nav.dashboard", icon: Home },
@@ -17,6 +18,7 @@ const adminItems = [
   { href: "/admin/products/delete-requests", labelKey: "nav.deleteRequests", icon: Package },
   { href: "/admin/orders", labelKey: "nav.orders", icon: Boxes },
   { href: "/admin/finance", labelKey: "nav.finance", icon: Wallet },
+  { href: "/admin/announcements", labelKey: "nav.announcements", icon: Megaphone },
   { href: "/admin/messages", labelKey: "nav.messages", icon: Mail },
   { href: "/admin/tracking", labelKey: "nav.tracking", icon: Truck },
   { href: "/admin/settings", labelKey: "nav.settings", icon: Settings },
@@ -35,6 +37,8 @@ const vendorItems = [
   { href: "/vendor/orders", labelKey: "nav.orders", icon: Boxes },
   { href: "/vendor/messages", labelKey: "nav.messages", icon: Mail },
   { href: "/vendor/finance", labelKey: "nav.finance", icon: Wallet },
+  { href: "/vendor/announcements", labelKey: "nav.announcements", icon: Megaphone },
+  { href: "/vendor/team", labelKey: "nav.team", icon: Users },
 ];
 
 function Pending() {

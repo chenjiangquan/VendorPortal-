@@ -74,7 +74,10 @@ test("template example is optional, position independent and excluded from the p
   assert.deepEqual(parse(productExample), []);
   assert.deepEqual(parse(productExample, row), parse(row));
   assert.deepEqual(parse(row, [...productExample, "", ""]), parse(row));
-  assert.equal(parse([...productExample.slice(0, 3), "MY-SKU", ...productExample.slice(4)])[0].product.sku, "MY-SKU");
+  assert.equal(
+    parse([...productExample.slice(0, 3), "MY-SKU", ...productExample.slice(4)])[0].product.sku,
+    "MY-SKU",
+  );
   assert.match(parse(productExample, [...row.slice(0, 3), "", ...row.slice(4)])[0].errors[0], /^3: SKU/);
   const full = Array.from({ length: 1000 }, (_, i) => [String(i), ...row.slice(1)]);
   assert.equal(parse(productExample, ...full).length, 1000);
@@ -95,9 +98,11 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     for (const name of [
       "001_initial_schema",
       "005_product_description_and_variants",
+      "010_inventory_and_category_fields",
       "011_make_product_price_nullable_for_variants",
       "015_operations",
       "016_order_assignment",
+      "017_vendor_workspace",
     ]) {
       await db.exec(
         readFileSync("supabase/migrations/" + name + ".sql", "utf8").replace(
@@ -112,8 +117,45 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
       ...group().product,
       pending_images: [{ url: "https://example.org/a.jpg", position: 0 }],
     });
-    await one("select import_draft($1,$2)", [vendor.id, doc]);
+    const { source } = await one("select import_draft($1,$2) source", [vendor.id, doc]);
     await assert.rejects(one("select import_draft($1,$2)", [vendor.id, doc]), /Duplicate SKU/);
+    await one(
+      "update vendor_products set shopify_product_id='original',status='approved',stock=9 where id=$1",
+      [source],
+    );
+    await one("update product_variants set stock=5,barcode='original' where product_id=$1", [source]);
+    const copy = (factory, stock) =>
+      one("select duplicate_product($1,$2,'Bench copy',$3,$4) id", [
+        factory,
+        source,
+        stock,
+        JSON.stringify([{ url: "https://example.org/copy.jpg", position: 0 }]),
+      ]);
+    await assert.rejects(copy(second.id, false), /Product unavailable/);
+    for (const keep of [false, true]) {
+      const { id } = await copy(vendor.id, keep);
+      assert.deepEqual(
+        await one("select status,stock,shopify_product_id,sku from vendor_products where id=$1", [id]),
+        { status: "draft", stock: keep ? 9 : 0, shopify_product_id: null, sku: null },
+      );
+      const variants = (
+        await db.query("select stock,price,sku,barcode from product_variants where product_id=$1", [id])
+      ).rows;
+      assert.equal(variants.length, 2);
+      assert.ok(
+        variants.every((v) => v.stock === (keep ? 5 : 0) && Number(v.price) === 22 && !v.sku && !v.barcode),
+      );
+      assert.equal(
+        (await one("select url from product_images where product_id=$1", [id])).url,
+        "https://example.org/copy.jpg",
+      );
+    }
+    assert.equal((await one("select stock from vendor_products where id=$1", [source])).stock, 9);
+    await db.exec("set role authenticated");
+    await assert.rejects(one("select * from vendor_staff"), /permission denied/);
+    await assert.rejects(one("select * from portal_announcements"), /permission denied/);
+    await assert.rejects(one("select vendor_sales($1,30)", [vendor.id]), /permission denied/);
+    await db.exec("reset role");
     await db.exec("update order_sync_state set live_from=now()-interval '1 day'");
     async function apply(status, at = null, value = "90") {
       const { revision } = await one("insert into order_jobs(gid) values($1) returning revision", [order.id]);
@@ -126,6 +168,8 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     }
     await apply("AUTHORIZED");
     await apply("AUTHORIZED");
+    const sales = async (factory) => (await one("select vendor_sales($1,30) report", [factory])).report;
+    assert.deepEqual(await sales(vendor.id), []);
     assert.equal(Number((await one("select count(*) n from order_mail")).n), 1);
     const available = async () => (await one("select eligible from settlement_rows")).eligible;
     assert.equal(await available(), false);
@@ -133,6 +177,12 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     assert.equal(await available(), false);
     await apply("PAID", new Date(Date.now() - 14 * 86400000));
     assert.equal(await available(), true);
+    const [report] = await sales(vendor.id);
+    assert.equal(report.lifetime, 90);
+    assert.equal(report.available, 85.5);
+    assert.equal(report.daily[0].orders, 1);
+    assert.equal(report.top[0].units, 2);
+    assert.deepEqual(await sales(second.id), []);
     const create = () => one("select create_payout($1,'GBP',$1,85.5) id", [vendor.id]);
     const b = await create();
     await assert.rejects(create());
