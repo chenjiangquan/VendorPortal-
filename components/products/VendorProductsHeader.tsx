@@ -24,11 +24,13 @@ const FILTERS = [
 
 export function VendorProductsHeader({
   vendor,
+  counts,
   activeStatus,
   sort,
   direction,
 }: {
   vendor: string;
+  counts: { draft: number; submitted: number };
   activeStatus: string;
   sort?: string;
   direction?: string;
@@ -45,9 +47,14 @@ export function VendorProductsHeader({
           <Link
             key={value}
             href={statusHref(value, sort, direction)}
-            className={`rounded-xl px-3 py-2 text-sm font-semibold ${activeStatus === value ? "bg-ink text-white" : "border border-line bg-white text-slate-700"}`}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold ${activeStatus === value ? "bg-ink text-white" : "border border-line bg-white text-slate-700"}`}
           >
             {t(labelKey)}
+            {(value === "draft" || value === "submitted") && (
+              <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs tabular-nums ${activeStatus === value ? "bg-white text-ink" : "bg-ink text-white"}`}>
+                {counts[value]}
+              </span>
+            )}
           </Link>
         ))}
       </div>

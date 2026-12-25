@@ -12,32 +12,45 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   const safeSort = ["title", "created_at", "price", "stock", "status"].includes(sort ?? "") ? String(sort) : "created_at";
   const safeDirection = direction === "asc" ? "asc" : "desc";
   const supabase = await createClient();
-  let query = supabase.from("vendor_products").select("id,title,price,sku,category,product_type,shopify_product_id,stock,status,created_at,has_variants,product_variants(price),product_change_requests(request_type,status)").eq("vendor_id", vendor.id).order(safeSort, { ascending: safeDirection === "asc" });
+  const reviewFilter = "status.eq.submitted,product_change_requests.not.is.null";
+  const countOnly = { count: "exact", head: true } as const;
+  const countRows = { count: "exact" } as const;
+  let query = supabase.from("vendor_products").select("id,title,price,sku,category,product_type,shopify_product_id,stock,status,created_at,has_variants,product_variants(price),product_change_requests(request_type,status)",
+    activeStatus === "draft" || activeStatus === "submitted" ? countRows : {}).eq("vendor_id", vendor.id).order(safeSort, { ascending: safeDirection === "asc" });
   if (activeStatus === "active" || activeStatus === "submitted") query = query.neq("status", "archived");
   // The embedded relation below only contains pending change requests.
-  if (activeStatus === "submitted") query = query.or("status.eq.submitted,product_change_requests.not.is.null");
+  if (activeStatus === "submitted") query = query.or(reviewFilter);
   if (["draft", "approved", "rejected", "shopify_draft", "archived"].includes(activeStatus)) query = query.eq("status", activeStatus);
-  const [result, drafts] = await Promise.all([
+  const autosaves = createAdminClient().from("product_autosaves");
+  const [result, drafts, manual, pending] = await Promise.all([
     query.eq("product_change_requests.status","pending"),
-    activeStatus === "draft" ? createAdminClient().from("product_autosaves")
-      .select("id,revision,created_at,title:snapshot->>title,sku:snapshot->>sku,category:snapshot->>category,price:snapshot->>price,stock:snapshot->>stock,has_variants:snapshot->has_variants,product_variants:snapshot->product_variants")
-      .eq("vendor_id", vendor.id) : null
+    autosaves.select("id,revision,created_at,title:snapshot->>title,sku:snapshot->>sku,category:snapshot->>category,price:snapshot->>price,stock:snapshot->>stock,has_variants:snapshot->has_variants,product_variants:snapshot->product_variants",
+      activeStatus === "draft" ? countRows : countOnly).eq("vendor_id", vendor.id),
+    activeStatus === "draft" ? null : supabase.from("vendor_products").select("id", countOnly)
+      .eq("vendor_id", vendor.id).eq("status", "draft"),
+    activeStatus === "submitted" ? null : supabase.from("vendor_products").select("id,product_change_requests()", countOnly)
+      .eq("vendor_id", vendor.id).neq("status", "archived").eq("product_change_requests.status", "pending").or(reviewFilter)
   ]);
-  if (result.error || drafts?.error) throw result.error ?? drafts?.error;
+  const error = result.error ?? drafts.error ?? manual?.error ?? pending?.error;
+  if (error) throw error;
+  const counts = {
+    draft: ((manual ?? result).count ?? 0) + (drafts.count ?? 0),
+    submitted: (pending ?? result).count ?? 0
+  };
   const products = [
     ...(result.data ?? []),
     ...(drafts?.data ?? []).map(row => ({
       ...row, status: "draft", price: row.price ? Number(row.price) : null, stock: Number(row.stock)
     }))
   ];
-  if (drafts?.data.length) {
+  if (drafts.data?.length) {
     const key = safeSort as "title" | "created_at" | "price" | "stock" | "status";
     products.sort((a,b) => (safeDirection === "asc" ? 1 : -1) *
       String(a[key] ?? "").localeCompare(String(b[key] ?? ""), undefined, { numeric: true }));
   }
   return (
     <DashboardShell role="vendor" title="Products">
-      <VendorProductsHeader vendor={vendor.id} activeStatus={activeStatus} sort={sort} direction={direction} />
+      <VendorProductsHeader vendor={vendor.id} counts={counts} activeStatus={activeStatus} sort={sort} direction={direction} />
       <VendorProductsTable products={products as any} status={activeStatus} sort={sort} direction={direction} />
     </DashboardShell>
   );
