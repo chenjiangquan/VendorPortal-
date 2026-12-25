@@ -8,6 +8,9 @@ import { toast } from "sonner";
 import { ProductImageDraft, ProductImageUploader } from "@/components/products/ProductImageUploader";
 import { ProductOption, VariantEditor, VariantRow } from "@/components/products/VariantEditor";
 import { CategorySelector } from "@/components/products/CategorySelector";
+import { CategoryDetails } from "./CategoryDetails";
+import { activeDetails } from "@/lib/category-details";
+import { categorySelection, flattenCategories, inferCategory } from "@/lib/shopify-categories";
 import { AiProductCopyButton } from "@/components/products/AiProductCopyButton";
 import { translateClientError } from "@/lib/client-errors";
 import { FurnitureField } from "./FurnitureFields";
@@ -31,11 +34,19 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   const initialImages = useMemo<ProductImageDraft[]>(() => [...(product?.product_images ?? [])].sort((a,b) => a.position - b.position), [product?.product_images]);
   const [title, setTitle] = useState(product?.title ?? "");
   const [overviewText, setOverviewText] = useState<string>(product?.overview ?? initialDescription.overview.join("\n"));
-  const [details, setDetails] = useState<DescriptionData["details"]>(() => editorDetails(product?.details ?? initialDescription.details));
-  const [selection, setSelection] = useState({
-    category: product?.category ?? "", category_id: product?.category_id ?? "", shopify_category_id: product?.shopify_category_id ?? ""
+  const initialRows: DescriptionData["details"] = product?.details ?? initialDescription.details;
+  const [details, setDetails] = useState(() => editorDetails(initialRows.filter(row => !row.id.startsWith("spec:"))));
+  const [specs, setSpecs] = useState(() => initialRows.filter(row => row.id.startsWith("spec:")));
+  const [manual, setSelection] = useState(() => {
+    if (!product?.category && !product?.category_id) return null;
+    const match = flattenCategories().find(item => item.id === product.category_id || item.fullName === product.category);
+    return { category: product.category ?? match?.fullName ?? "", category_id: product.category_id || match?.id || "",
+      shopify_category_id: product.shopify_category_id ?? "" };
   });
+  const inferred = useMemo(() => manual || readOnly ? undefined : inferCategory(title), [manual, readOnly, title]);
+  const selection = manual ?? (inferred ? categorySelection(inferred) : { category: "", category_id: "", shopify_category_id: "" });
   const { category } = selection;
+  const currentDetails = [...details, ...activeDetails(specs, selection.category_id)];
   const [imageCount, setImageCount] = useState(initialImages.length);
   const [productImages, setProductImages] = useState<ProductImageDraft[]>(initialImages);
   const [hasVariants, setHasVariants] = useState(Boolean(product?.has_variants));
@@ -50,7 +61,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
 
   const temporary = productImages.some(image => image.is_temporary);
   const snapshot = JSON.stringify({
-    title, overview: overviewText, details, ...selection, sku, price: mainPrice,
+    title, overview: overviewText, details: [...details, ...specs], ...selection, sku, price: mainPrice,
     compare_at_price: mainCompareAtPrice, stock: mainStock, has_variants: hasVariants,
     options, product_variants: variants, product_images: productImages.filter(image => !image.is_temporary)
   });
@@ -62,7 +73,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   function buildPayload(formData: FormData, imagesForPayload = productImages, includeImageSnapshot = isChangeRequest, normaliseForSubmit = false) {
     const rawDescriptionData: DescriptionData = {
       overview: normaliseOverviewLines(overviewText),
-      details
+      details: currentDetails
     };
     const descriptionData = normaliseForSubmit ? titleCaseRequiredDescriptionDetails(rawDescriptionData) : rawDescriptionData;
     const normalisedTitle = normaliseForSubmit ? titleCaseText(title) : title;
@@ -343,7 +354,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
               images={productImages}
               title={title}
               overviewText={overviewText}
-              details={details}
+              details={currentDetails}
               target="title"
               formRef={formRef}
               readOnly={readOnly}
@@ -363,9 +374,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
           />
         </div>
         <CategorySelector
-          defaultCategory={product?.category}
-          defaultCategoryId={product?.category_id}
-          defaultShopifyCategoryId={product?.shopify_category_id}
+          selected={selection}
           disabled={readOnly}
           className=""
           onChange={setSelection}
@@ -415,7 +424,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
                 images={productImages}
                 title={title}
                 overviewText={overviewText}
-                details={details}
+                details={currentDetails}
                 target="overview"
                 formRef={formRef}
                 readOnly={readOnly}
@@ -441,6 +450,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
 
           <section className="rounded-lg border border-line bg-white p-5">
         <DetailsTable details={details} readOnly={readOnly} onChange={setDetails} />
+        <CategoryDetails categoryId={selection.category_id} rows={specs} onChange={setSpecs} readOnly={readOnly} zh={zh} />
           </section>
         </div>
       </div>

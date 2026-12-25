@@ -55,7 +55,11 @@ const furnitureChildren: RawProductCategory[] = [
   ] }
 ];
 
-export const shopifyFurnitureCategories: ProductCategory[] = withFullNames([{ id: "furniture", name: "Furniture", children: furnitureChildren }]);
+export const shopifyFurnitureCategories: ProductCategory[] = withFullNames([
+  { id: "furniture", name: "Furniture", children: furnitureChildren },
+  { id: "lighting", name: "Lighting" },
+  { id: "rugs", name: "Rugs" }
+]);
 
 export function flattenCategories(categories: ProductCategory[] = shopifyFurnitureCategories): ProductCategory[] {
   return categories.flatMap((category) => [category, ...flattenCategories(category.children ?? [])]);
@@ -70,4 +74,41 @@ function withFullNames(categories: RawProductCategory[], parent = ""): ProductCa
       children: category.children ? withFullNames(category.children, fullName) : undefined
     };
   });
+}
+
+const categories = flattenCategories();
+const aliases: [RegExp, string][] = [
+  [/\b(?:garden|patio|outdoor) (?:furniture|dining|sofa) sets?\b|户外套装/, "patio-furniture-sets"],
+  [/\bdining (?:table (?:and chairs? )?)?sets?\b|餐桌椅套装/, "furniture-sets"],
+  [/\b(?:sofa beds?|sleeper sofas?)\b|沙发床/, "sofa-beds"],
+  [/\b(?:outdoor|garden|patio) (?:dining )?tables?\b|户外餐?桌/, "outdoor-tables"],
+  [/\b(?:outdoor|garden|patio) (?:dining )?chairs?\b|户外餐?椅/, "outdoor-chairs"],
+  [/\b(?:outdoor|garden|patio) sofas?\b|户外沙发/, "outdoor-sofas"],
+  [/\b(?:floor|table|wall|desk|bedside|pendant) (?:lamps?|lights?)\b|\blamps?\b|灯具|台灯|吊灯|落地灯/, "lighting"],
+  [/\b(?:tv|media) units?\b|电视柜/, "tv-stands"],
+  [/\bdesk chairs?\b|办公椅/, "office-chairs"],
+  [/\b(?:accent|lounge) chairs?\b|扶手椅/, "armchairs"],
+  [/\bbar stools?\b|吧椅/, "bar-stools"],
+  [/书桌|办公桌/, "desks"], [/鞋柜/, "shoe-cabinets"], [/书柜/, "bookcases"],
+  [/餐边柜/, "sideboards"], [/梳妆柜/, "dressers"],
+  [/\bend tables?\b|边桌/, "side-tables"],
+  [/\bnightstands?\b|床头柜/, "bedside-tables"],
+  [/\bdining tables?\b|餐桌/, "dining-tables"],
+  [/\bdining chairs?\b|餐椅/, "dining-chairs"],
+  [/茶几/, "coffee-tables"], [/衣柜/, "wardrobes"], [/地毯/, "rugs"],
+  [/沙发/, "sofas"], [/床架/, "bed-frames"], [/双人床|单人床|软包床/, "beds"], [/储物柜/, "cabinets"]
+];
+
+// Prefer specific leaves (Sofa Bed, Filing Cabinet) over their generic nouns.
+const leaves = categories.filter(item => !item.children).sort((a, b) => b.name.length - a.name.length);
+export function inferCategory(title: string) {
+  const text = title.toLowerCase().replace(/[-_\s]+/g, " ");
+  if (/\b(?:covers?|slipcovers?|replacement parts?)\b|沙发套/.test(text)) return;
+  const alias = aliases.find(([pattern]) => pattern.test(text));
+  if (alias) return categories.find(item => item.id === alias[1]);
+  return leaves.find(item => new RegExp("\\b" + item.name.replace(/s$/, "s?") + "\\b", "i").test(text));
+}
+
+export function categorySelection(item: ProductCategory) {
+  return { category: item.fullName, category_id: item.id, shopify_category_id: item.shopifyTaxonomyId ?? "" };
 }

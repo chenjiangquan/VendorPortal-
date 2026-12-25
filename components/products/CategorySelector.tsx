@@ -2,20 +2,16 @@
 
 import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { flattenCategories, ProductCategory, shopifyFurnitureCategories } from "@/lib/shopify-categories";
+import { categorySelection, flattenCategories, ProductCategory, shopifyFurnitureCategories } from "@/lib/shopify-categories";
 import { useI18n } from "@/lib/i18n";
 
 export function CategorySelector({
-  defaultCategory,
-  defaultCategoryId,
-  defaultShopifyCategoryId,
+  selected,
   disabled,
   className = "md:col-span-2",
   onChange
 }: {
-  defaultCategory?: string | null;
-  defaultCategoryId?: string | null;
-  defaultShopifyCategoryId?: string | null;
+  selected: ReturnType<typeof categorySelection>;
   disabled?: boolean;
   className?: string;
   onChange?: (category: { category: string; category_id: string; shopify_category_id: string }) => void;
@@ -24,11 +20,6 @@ export function CategorySelector({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [path, setPath] = useState<ProductCategory[]>([]);
-  const [selected, setSelected] = useState({
-    category: defaultCategory ?? "",
-    category_id: defaultCategoryId ?? "",
-    shopify_category_id: defaultShopifyCategoryId ?? ""
-  });
   const all = useMemo(() => flattenCategories(), []);
   const current = path.length ? path[path.length - 1].children ?? [] : shopifyFurnitureCategories;
   const results = query.trim()
@@ -40,13 +31,8 @@ export function CategorySelector({
       setPath([...path, category]);
       return;
     }
-    const nextSelected = {
-      category: category.fullName,
-      category_id: category.id,
-      shopify_category_id: category.shopifyTaxonomyId ?? ""
-    };
-    setSelected(nextSelected);
-    onChange?.(nextSelected);
+    onChange?.(categorySelection(category));
+    setPath([]);
     setOpen(false);
     setQuery("");
   }
