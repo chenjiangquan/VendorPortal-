@@ -11,7 +11,7 @@ import { formatDate } from "@/lib/utils";
 import { DuplicateProduct } from "./DuplicateProduct";
 
 type VendorProductRow = {
-  autosaved?: boolean;
+  revision?: string;
   id: string;
   title: string;
   sku?: string | null;
@@ -43,6 +43,8 @@ export function VendorProductsTable({
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const [loading, setLoading] = useState(false);
   const [priceModalOpen, setPriceModalOpen] = useState(false);
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
@@ -58,11 +60,11 @@ export function VendorProductsTable({
       return [product.title, product.sku, product.category, product.product_type, product.shopify_product_id].some((value) => String(value ?? "").toLowerCase().includes(term));
     });
   }, [products, debouncedSearch]);
-  const selectableIds = filteredProducts.filter((product) => !product.autosaved && product.status !== "archived").map((product) => product.id);
+  const selectableIds = filteredProducts.filter((product) => product.status !== "archived").map((product) => product.id);
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.includes(id));
   const selectedProducts = useMemo(() => products.filter((product) => selectedIds.includes(product.id)), [products, selectedIds]);
   const priceRequestProducts = selectedProducts.filter((product) => ["approved", "shopify_draft"].includes(product.status) && !product.product_change_requests?.some((request) => request.request_type === "edit" && request.status === "pending"));
-  const submitProducts = selectedProducts.filter((product) => ["draft", "rejected"].includes(product.status));
+  const submitProducts = selectedProducts.filter((product) => !product.revision && ["draft", "rejected"].includes(product.status));
 
   function toggleSelected(productId: string, checked: boolean) {
     setSelectedIds((current) => checked ? Array.from(new Set([...current, productId])) : current.filter((id) => id !== productId));
@@ -70,12 +72,20 @@ export function VendorProductsTable({
 
   async function bulkDelete() {
     if (!selectedIds.length) return;
-    if (!window.confirm(t("product.bulkDeleteConfirm"))) return;
+    const revisions = selectedProducts.flatMap(p => p.revision ? [p.revision] : []);
+    const draftIds = selectedProducts.filter(p => p.status === "draft" && !p.revision).map(p => p.id);
+    const productIds = selectedProducts.filter(p => p.status !== "draft").map(p => p.id);
+    const count = revisions.length + draftIds.length;
+    const message = [
+      count ? t("product.permanentDelete").replace("{count}", String(count)) : "",
+      productIds.length ? t("product.bulkDeleteConfirm") : ""
+    ].filter(Boolean).join("\n");
+    if (!window.confirm(message)) return;
     setLoading(true);
     const res = await fetch("/api/vendor/products/bulk-delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productIds: selectedIds })
+      body: JSON.stringify({ productIds, revisions, draftIds })
     });
     const json = await res.json().catch(() => ({}));
     setLoading(false);
@@ -83,7 +93,11 @@ export function VendorProductsTable({
       toast.error(json.error ?? t("product.bulkDeleteFailed"));
       return;
     }
-    toast.success(json.message ?? t("product.bulkDeleteSubmitted"));
+    if (json.deletedDrafts) toast.success(language === "zh"
+      ? `已永久删除 ${json.deletedDrafts} 份草稿，归档 ${json.archivedCount} 个产品，提交 ${json.requestCount} 个删除申请`
+      : json.message);
+    else if (!json.failedCount) toast.success(json.message ?? t("product.bulkDeleteSubmitted"));
+    if (json.cleanupFailed) toast.warning(t("product.cleanupFailed"));
     if (json.failedCount) toast.error(t("product.productsFailed").replace("{count}", String(json.failedCount)));
     setSelectedIds([]);
     router.refresh();
@@ -159,7 +173,7 @@ export function VendorProductsTable({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4 shadow-sm">
           <span className="text-sm font-semibold text-ink">{t("common.selected").replace("{count}", String(selectedIds.length))}</span>
           <div className="flex flex-wrap gap-2">
-            <button disabled={loading || !submitProducts.length} onClick={bulkSubmit} className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
+            <button disabled={loading || !submitProducts.length || selectedProducts.some(p => p.revision)} onClick={bulkSubmit} className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
               {loading ? t("common.submitting") : t("product.bulkSubmit")}
             </button>
             <button disabled={loading || !priceRequestProducts.length} onClick={openPriceModal} className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink shadow-sm disabled:opacity-50">
@@ -198,12 +212,12 @@ export function VendorProductsTable({
           </thead>
           <tbody className="divide-y divide-line">
             {filteredProducts.map((product) => {
-              const href = product.autosaved ? `/vendor/products/new?draft=${product.id}` : `/vendor/products/${product.id}`;
+              const href = product.revision ? `/vendor/products/new?draft=${product.id}` : `/vendor/products/${product.id}`;
               const pending = product.product_change_requests?.filter((request) => request.status === "pending") ?? [];
               return (
                 <tr key={product.id} onClick={() => router.push(href)} className="cursor-pointer hover:bg-slate-50">
                   <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
-                    <input type="checkbox" checked={selectedIds.includes(product.id)} disabled={product.autosaved || product.status === "archived"} onChange={(event) => toggleSelected(product.id, event.target.checked)} />
+                    <input type="checkbox" checked={selectedIds.includes(product.id)} disabled={loading || product.status === "archived"} onChange={(event) => toggleSelected(product.id, event.target.checked)} />
                   </td>
                   <td className="px-4 py-3">
                     <Link href={href} onClick={(event) => event.stopPropagation()} className="font-medium text-ink hover:underline">{product.title?.trim() || (language === "zh" ? "未命名草稿" : "Untitled draft")}</Link>
@@ -216,8 +230,8 @@ export function VendorProductsTable({
                   <td className="px-4 py-3">{getDisplayPrice(product)}</td>
                   <td className="px-4 py-3">{product.stock}</td>
                   <td className="px-4 py-3"><StatusBadge status={product.status} label={product.status === "shopify_draft" ? t("product.statusLive") : undefined} /></td>
-                  <td className="px-4 py-3">{formatDate(product.created_at)}</td>
-                  <td className="px-2" onClick={event=>event.stopPropagation()}>{!product.autosaved && <DuplicateProduct id={product.id} title={product.title}/>}</td>
+                  <td className="px-4 py-3">{mounted ? formatDate(product.created_at) : "—"}</td>
+                  <td className="px-2" onClick={event=>event.stopPropagation()}>{!product.revision && <DuplicateProduct id={product.id} title={product.title}/>}</td>
                 </tr>
               );
             })}

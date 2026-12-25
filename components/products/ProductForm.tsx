@@ -238,7 +238,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   }
 
   async function deleteProduct() {
-    const confirmed = window.confirm(product?.id ? t("product.confirmDelete") : t("product.confirmDiscard"));
+    const confirmed = window.confirm(product?.status === "draft" ? t("product.permanentDelete").replace("{count}", "1") : product?.id ? t("product.confirmDelete") : t("product.confirmDiscard"));
     if (!confirmed) return;
 
     if (!product?.id) {
@@ -254,15 +254,16 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
     const { response: res, json } = await requestApiJson("/api/vendor/products/bulk-delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productIds: [product.id] })
+      body: JSON.stringify(product.status === "draft" ? { productIds: [], draftIds: [product.id] } : { productIds: [product.id] })
     }, "Product could not be deleted. Please check your connection and try again.");
-    if (!res?.ok) {
+    if (!res?.ok || json.failedCount) {
       toast.error(json.error ?? t("product.deleteFailed"));
       return;
     }
 
     draft.finish();
     toast.success(json.requestCount ? t("product.deleteRequestSubmitted") : t("product.deleted"));
+    if (json.cleanupFailed) toast.warning(t("product.cleanupFailed"));
     router.push("/vendor/products");
     router.refresh();
   }

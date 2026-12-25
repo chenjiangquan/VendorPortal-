@@ -44,7 +44,7 @@ export default async function VendorProductDetailPage({ params, searchParams }: 
         <div className="flex flex-wrap items-center gap-3">
           {!isEditRequest && <DuplicateProduct key={product.id} id={product.id} title={product.title} expanded />}
           <StatusBadge status={product?.status} />
-          {!isEditRequest && canDeleteLocally && <VendorProductDeleteButton productId={product.id} />}
+          {!isEditRequest && canDeleteLocally && <VendorProductDeleteButton productId={product.id} draft={product.status === "draft"} />}
         </div>
       </div>
       {canRequestChanges && !isEditRequest && <ProductChangeRequestActions productId={product.id} hasPendingEdit={hasPendingEdit} hasPendingDelete={hasPendingDelete} />}

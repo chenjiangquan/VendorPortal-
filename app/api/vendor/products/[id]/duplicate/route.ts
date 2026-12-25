@@ -33,7 +33,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       for (const image of data.product_images) {
         const path = image.storage_path;
         if (image.vendor_id !== factory) throw Error();
-        if (!path) {
+        if (!path || image.url.startsWith("https://cdn.shopify.com/")) {
           const url = new URL(image.url);
           if (url.protocol !== "https:" || url.hostname.endsWith(".supabase.co")) throw Error();
           photos.push({ ...image, storage_path: null });

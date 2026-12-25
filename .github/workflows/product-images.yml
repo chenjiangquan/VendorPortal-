@@ -1,0 +1,38 @@
+name: Product image cleanup
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Switch confirmed images to Shopify and remove unused originals"
+        type: boolean
+        default: false
+permissions: {}
+concurrency: product-image-cleanup
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Verify Shopify images and process products
+        env:
+          TOKEN: ${{ secrets.IMAGE_CLEANUP_TOKEN }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          set -euo pipefail
+          endpoint=https://vendors.directsourcehome.com/api/cron/cleanup-product-images
+          cursor=""
+          failed=0
+          while true; do
+            url="$endpoint?apply=$APPLY"
+            if [[ -n "$cursor" ]]; then url="$url&after=$cursor"; fi
+            result=$(curl -fsS --max-time 75 --retry 2 -X POST -H "Authorization: Bearer $TOKEN" "$url")
+            jq -c 'del(.next)' <<< "$result"
+            if jq -e '.failed' <<< "$result" >/dev/null; then failed=1; fi
+            next=$(jq -r '.next // empty' <<< "$result")
+            if [[ -z "$next" ]]; then break; fi
+            [[ "$next" > "$cursor" ]]
+            cursor="$next"
+          done
+          exit "$failed"

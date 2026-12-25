@@ -216,6 +216,20 @@ OPENAI_API_KEY=
 APP_URL=https://vendors.directsourcehome.com
 ```
 
+### Automatic Storage Cleanup
+
+GitHub Actions runs product-images.yml daily at 19:17 UTC (03:17 China time).
+Manual dispatch defaults to preview. The workflow POSTs one product per request to
+/api/cron/cleanup-product-images. Set a random 32-byte hex IMAGE_CLEANUP_TOKEN
+in repository secrets and store its SHA-256 hex digest as the JSON string value
+of image_cleanup_token_sha256 in app_settings.
+
+Only synced products without pending changes qualify. After 24 hours, each
+image must match a unique READY Shopify image by UUID filename and pass a CDN
+check. The portal switches the URL before removing unshared originals. Failed
+operations keep their path for retry. Never purge the pending folder by age:
+it contains active drafts. No Shopify files are deleted.
+
 ## Known Limitations
 
 - Variant UI is intentionally minimal in v1, though schema and Shopify service support simple variants.

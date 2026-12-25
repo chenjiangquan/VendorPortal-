@@ -5,30 +5,31 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
-export function VendorProductDeleteButton({ productId }: { productId: string }) {
+export function VendorProductDeleteButton({ productId, draft }: { productId: string; draft: boolean }) {
   const router = useRouter();
   const { t } = useI18n();
   const [loading, setLoading] = useState(false);
 
   async function deleteProduct() {
-    const confirmed = window.confirm(t("product.confirmDelete"));
+    const confirmed = window.confirm(draft ? t("product.permanentDelete").replace("{count}", "1") : t("product.confirmDelete"));
     if (!confirmed) return;
 
     setLoading(true);
     const res = await fetch("/api/vendor/products/bulk-delete", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productIds: [productId] })
+      body: JSON.stringify(draft ? { productIds: [], draftIds: [productId] } : { productIds: [productId] })
     });
     const json = await res.json().catch(() => ({}));
     setLoading(false);
 
-    if (!res.ok) {
+    if (!res.ok || json.failedCount) {
       toast.error(json.error ?? t("product.deleteFailed"));
       return;
     }
 
     toast.success(json.requestCount ? t("product.deleteRequestSubmitted") : t("product.deleted"));
+    if (json.cleanupFailed) toast.warning(t("product.cleanupFailed"));
     router.push("/vendor/products");
     router.refresh();
   }
