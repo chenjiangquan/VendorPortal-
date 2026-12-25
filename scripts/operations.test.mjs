@@ -83,6 +83,12 @@ test("template example is optional, position independent and excluded from the p
   assert.equal(parse(productExample, ...full).length, 1000);
   assert.throws(() => parse(row, ...full), /1,000/);
 });
+test("ZIP import keeps all 13 product photos in order", () => {
+  const paths = Array.from({ length: 13 }, (_, i) => "G/" + (i + 1) + ".jpg");
+  const [item] = parseProducts([headers, row], paths, []);
+  assert.deepEqual(item.errors, []);
+  assert.deepEqual(item.paths, paths);
+});
 test("bulk import groups variants and rejects duplicate SKUs", () => {
   assert.deepEqual(group().paths, ["G/2.jpg", "G/10.jpg"]);
   assert.equal(group().product.variants.length, 2);

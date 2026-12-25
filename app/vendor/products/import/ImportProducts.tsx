@@ -243,8 +243,8 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
             </p>
             <p className="mt-2 text-xs text-slate-600">
               {tr(
-                "1–12 images per product · JPG, PNG, WebP · 8 MB per uploaded file · 250 MB per ZIP",
-                "每个产品 1–12 张 · JPG、PNG、WebP · 上传时每张不超过 8 MB · ZIP 不超过 250 MB",
+                "At least 1 image per product · JPG, PNG, WebP · 8 MB per uploaded file · 250 MB per ZIP",
+                "每个产品至少 1 张 · JPG、PNG、WebP · 上传时每张不超过 8 MB · ZIP 不超过 250 MB",
               )}
             </p>
           </div>

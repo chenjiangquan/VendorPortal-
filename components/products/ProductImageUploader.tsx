@@ -4,7 +4,6 @@ import Image from "next/image";
 import { useState } from "react";
 import { GripVertical, X, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { AiImageGenerator } from "@/components/products/AiImageGenerator";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n";
 
@@ -26,9 +25,7 @@ export function ProductImageUploader({
   staging = false,
   onChange,
   onImagesChange,
-  onUploading,
-  aiTitle,
-  aiCategory
+  onUploading
 }: {
   productId?: string;
   vendorId: string;
@@ -38,8 +35,6 @@ export function ProductImageUploader({
   onChange?: (count: number) => void;
   onUploading?: (busy: boolean) => void;
   onImagesChange?: (images: ProductImageDraft[]) => void;
-  aiTitle?: string;
-  aiCategory?: string;
 }) {
   const { t } = useI18n();
   const [images, setImages] = useState<ProductImageDraft[]>(sortImages(existing));
@@ -64,10 +59,6 @@ export function ProductImageUploader({
 
   async function upload(files: FileList | null) {
     if (!files?.length) return;
-    if (images.length + files.length > 12) {
-      toast.error(t("image.limit"));
-      return;
-    }
     onUploading?.(true);
     setProgress({ done: 0, total: files.length });
     const supabase = createClient();
@@ -176,24 +167,26 @@ export function ProductImageUploader({
               <progress className="h-2 w-full accent-[#103f27]" aria-label={t("image.uploading")} value={progress.done} max={progress.total}/>
               {progress.done}/{progress.total}
             </div>}
-            <AiImageGenerator
-              images={images}
-              productId={staging ? undefined : productId}
-              title={aiTitle}
-              category={aiCategory}
-              readOnly={readOnly || uploading}
-              onGenerated={(image) => commit([...images, image])}
-            />
           </div>
 
-          <details className="text-sm text-stone-600"><summary className="cursor-pointer">{t("image.referenceTitle")}</summary>
-            <div className="relative h-64 bg-panel">
-              <Image src="/images/vendor-upload-example.jpg" alt="Product image reference example" fill className="object-contain" />
+          <div className="border-t border-line pt-3">
+            <h3 className="text-sm font-semibold">{t("image.referenceTitle")}</h3>
+            <p className="mt-1 text-sm text-stone-600">{t("image.referenceHelp")}</p>
+            <div className="mt-3 grid max-w-xl grid-cols-3 gap-2 sm:gap-4">
+              {/* Show three square crops from the existing two-column reference sheet. */}
+              {([
+                ["image.mainExample", "1% top"],
+                ["image.detailExample", "right center"],
+                ["image.sizeExample", "right bottom"]
+              ] as const).map(([key, position]) => (
+                <figure key={key}>
+                  <div className="aspect-square rounded-md border border-line bg-panel"
+                    style={{ backgroundImage: "url(/images/vendor-upload-example.jpg)", backgroundSize: "206% auto", backgroundPosition: position }} />
+                  <figcaption className="mt-1.5 text-center text-xs font-medium text-stone-700">{t(key)}</figcaption>
+                </figure>
+              ))}
             </div>
-            <div>
-              <p className="mt-1 text-sm text-slate-500">{t("image.referenceHelp")}</p>
-            </div>
-          </details>
+          </div>
         </div>
       )}
 

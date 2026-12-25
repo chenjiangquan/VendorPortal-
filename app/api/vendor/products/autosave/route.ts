@@ -12,7 +12,7 @@ const snapshot = z.object({
   product_images: z.array(z.object({
     id: z.string(), url: z.string().url(), storage_path: z.string(), alt_text: z.string().nullish(),
     position: z.number().optional(), action: z.literal("add")
-  })).max(12)
+  }))
 });
 
 export async function POST(request: Request) {

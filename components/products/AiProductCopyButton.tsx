@@ -92,7 +92,7 @@ export function AiProductCopyButton({
           target_product_type: targetProductType,
           target_product_description: targetProductDescription,
           category: categoryInput?.value ?? "",
-          images: images.map((image) => ({
+          images: images.slice(0, 12).map((image) => ({
             url: image.url,
             storage_path: image.storage_path,
             alt_text: image.alt_text ?? ""

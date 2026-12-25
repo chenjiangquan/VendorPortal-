@@ -12,7 +12,6 @@ export async function POST(request: Request) {
     db = createAdminClient();
   if (
     !p.pending_images?.length ||
-    p.pending_images.length > 12 ||
     p.pending_images.some(
       (i) =>
         new URL(i.url).protocol !== "https:" ||

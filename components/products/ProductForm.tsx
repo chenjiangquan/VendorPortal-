@@ -307,6 +307,20 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
       )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(350px,1fr)]">
         <div className="min-w-0 space-y-5">
+      <Section title={t("product.images") + "  " + imageCount}>
+        <ProductImageUploader
+          productId={isChangeRequest ? undefined : product?.id}
+          vendorId={product?.vendor_id ?? vendorId ?? ""}
+          existing={productImages}
+          readOnly={readOnly}
+          staging={isChangeRequest}
+          onUploading={setUploading}
+          onChange={setImageCount}
+          onImagesChange={setProductImages}
+        />
+        {isChangeRequest && <p className="md:col-span-2 text-sm text-slate-500">{t("image.review")}</p>}
+      </Section>
+
       <Section title={t("product.basicInfo")}>
         <div className="md:col-span-2">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
@@ -343,21 +357,6 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
           onChange={setSelection}
         />
         <ProductTypeAutoField value={productType} />
-      </Section>
-
-      <Section title={t("product.images") + "  " + imageCount + "/12"}>
-        <ProductImageUploader
-          productId={isChangeRequest ? undefined : product?.id}
-          vendorId={product?.vendor_id ?? vendorId ?? ""}
-          existing={productImages}
-          readOnly={readOnly}
-          staging={isChangeRequest}
-          onUploading={setUploading}
-          onChange={setImageCount}
-          onImagesChange={setProductImages}
-          aiTitle={title}
-        />
-        {isChangeRequest && <p className="md:col-span-2 text-sm text-slate-500">{t("image.review")}</p>}
       </Section>
 
       <Section title={t("product.pricingInventory")}>

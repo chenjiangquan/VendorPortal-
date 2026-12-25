@@ -95,7 +95,7 @@ export const productDraftPartialSchema = productDraftBaseSchema.partial().superR
 
 export const productSubmitSchema = productDraftBaseSchema.extend({
   description: z.string().min(10),
-  image_count: z.coerce.number().min(1).max(12)
+  image_count: z.coerce.number().min(1)
 }).superRefine(validateProductDraftPrices);
 
 export const trackingSchema = z.object({

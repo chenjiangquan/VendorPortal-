@@ -83,8 +83,8 @@ export function parseProducts(sheet: string[][], files: string[], existing: stri
           path.split("/").at(-2) === group && /\.(png|jpe?g|webp)$/i.test(path) && !path.includes("__MACOSX"),
       )
       .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-    if ((!paths.length && !links.size) || paths.length + links.size > 12)
-      errors.push(indexes[0] + 2 + ": 1–12 images");
+    if (!paths.length && !links.size)
+      errors.push(indexes[0] + 2 + ": At least one image required");
     const colour = [...new Set(indexes.map((i) => rows[i][4]))].join(", ");
     const product = {
       title: first[1],
