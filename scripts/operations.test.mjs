@@ -122,6 +122,8 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     await one("insert into vendors(id,company_name,email) values($1,'A','a@example.org')", [vendor.id]);
     const revision = crypto.randomUUID();
     await one("insert into product_autosaves values($1,$2,'{}')", [vendor.id, revision]);
+    await db.exec(readFileSync("supabase/migrations/019_multiple_product_autosaves.sql", "utf8"));
+    const otherDraft = await one("insert into product_autosaves(vendor_id,revision,snapshot) values($1,gen_random_uuid(),'{}') returning id", [vendor.id]);
     const createDraft = (photos) => one("select create_vendor_draft($1,null,$2,$3,$4,$5) product", [
       vendor.id, JSON.stringify({ title: "Atomic draft", price: 199.99, stock: 14, tags: ["Oak"] }),
       JSON.stringify([{ sku: "test-180", stock: 14, price: 199.99 }]), JSON.stringify(photos), revision,
@@ -133,7 +135,7 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     }
     const { product } = await createDraft([photo]);
     await assert.rejects(createDraft([photo]), /Draft changed/);
-    assert.equal((await one("select count(*)::int n from product_autosaves")).n, 0);
+    assert.deepEqual((await db.query("select id from product_autosaves")).rows, [otherDraft]);
     assert.equal(product.status, "draft");
     assert.deepEqual(product.tags, ["Oak"]);
     assert.equal((await one("select sku from product_variants where product_id=$1", [product.id])).sku, "test-180");

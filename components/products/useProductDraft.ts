@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 
 export function useProductDraft(snapshot: string, initialRevision: string | undefined, create: boolean,
-  busy: boolean, temporary: boolean, warning: string) {
+  busy: boolean, temporary: boolean) {
+  const leaveDialog = useRef<HTMLDialogElement>(null);
+  const destination = useRef("");
   const revision = useRef(initialRevision ?? null);
   const [saved, setSaved] = useState(snapshot);
   const [state, setState] = useState(initialRevision ? "restored" : "");
@@ -34,8 +36,10 @@ export function useProductDraft(snapshot: string, initialRevision: string | unde
     return () => clearTimeout(timer);
   }, [snapshot, dirty, busy, create]);
 
+  const pendingChanges = dirty || busy || temporary || ["saving", "failed", "conflict"].includes(state);
+  const guard = pendingChanges || (create && (state === "saved" || state === "restored"));
   useEffect(() => {
-    if (!dirty && !busy && !temporary && state !== "saving") return;
+    if (!guard) return;
     function unload(event: BeforeUnloadEvent) {
       if (done.current) return;
       event.preventDefault();
@@ -43,11 +47,12 @@ export function useProductDraft(snapshot: string, initialRevision: string | unde
     }
     function navigate(event: MouseEvent) {
       const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[href]");
-      if (!link || done.current || link.target === "_blank" || event.ctrlKey || event.metaKey) return;
-      if (!window.confirm(warning)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      if (!link || done.current || link.target === "_blank" || event.ctrlKey || event.metaKey || event.shiftKey ||
+          link.origin !== location.origin || link.hasAttribute("download")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      destination.current = link.href;
+      leaveDialog.current?.showModal();
     }
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", navigate, true);
@@ -55,9 +60,14 @@ export function useProductDraft(snapshot: string, initialRevision: string | unde
       window.removeEventListener("beforeunload", unload);
       document.removeEventListener("click", navigate, true);
     };
-  }, [dirty, busy, temporary, state, warning]);
+  }, [guard]);
 
   return {
+    leaveDialog, pendingChanges,
+    leave() {
+      done.current = true;
+      location.assign(destination.current);
+    },
     state: dirty && !["saving","failed","conflict"].includes(state) ? "dirty" : state,
     async flush() {
       await pending.current;

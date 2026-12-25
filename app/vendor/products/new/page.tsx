@@ -3,10 +3,17 @@ import { ProductForm } from "@/components/products/ProductForm";
 import { requireVendor } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export default async function NewProductPage() {
+import { notFound } from "next/navigation";
+import { z } from "zod";
+
+export default async function NewProductPage({ searchParams }: { searchParams: Promise<{ draft?: string }> }) {
   const { vendor } = await requireVendor();
+  const { draft } = await searchParams;
+  if (!draft) return <DashboardShell role="vendor" title="Add Product"><ProductForm key="new" vendorId={vendor.id} /></DashboardShell>;
+  if (!z.string().uuid().safeParse(draft).success) notFound();
   const { data, error } = await createAdminClient().from("product_autosaves")
-    .select("revision,snapshot").eq("vendor_id", vendor.id).maybeSingle();
+    .select("revision,snapshot").eq("vendor_id", vendor.id).eq("id", draft).maybeSingle();
   if (error) throw error;
-  return <DashboardShell role="vendor" title="Add Product"><ProductForm vendorId={vendor.id} product={data?.snapshot} revision={data?.revision} /></DashboardShell>;
+  if (!data) notFound();
+  return <DashboardShell role="vendor" title="Add Product"><ProductForm key={draft} vendorId={vendor.id} product={data.snapshot} revision={data.revision} /></DashboardShell>;
 }

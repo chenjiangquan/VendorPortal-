@@ -11,6 +11,7 @@ import { formatDate } from "@/lib/utils";
 import { DuplicateProduct } from "./DuplicateProduct";
 
 type VendorProductRow = {
+  autosaved?: boolean;
   id: string;
   title: string;
   sku?: string | null;
@@ -38,7 +39,7 @@ export function VendorProductsTable({
   direction?: string;
 }) {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -57,7 +58,7 @@ export function VendorProductsTable({
       return [product.title, product.sku, product.category, product.product_type, product.shopify_product_id].some((value) => String(value ?? "").toLowerCase().includes(term));
     });
   }, [products, debouncedSearch]);
-  const selectableIds = filteredProducts.filter((product) => product.status !== "archived").map((product) => product.id);
+  const selectableIds = filteredProducts.filter((product) => !product.autosaved && product.status !== "archived").map((product) => product.id);
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.includes(id));
   const selectedProducts = useMemo(() => products.filter((product) => selectedIds.includes(product.id)), [products, selectedIds]);
   const priceRequestProducts = selectedProducts.filter((product) => ["approved", "shopify_draft"].includes(product.status) && !product.product_change_requests?.some((request) => request.request_type === "edit" && request.status === "pending"));
@@ -197,15 +198,15 @@ export function VendorProductsTable({
           </thead>
           <tbody className="divide-y divide-line">
             {filteredProducts.map((product) => {
-              const href = `/vendor/products/${product.id}`;
+              const href = product.autosaved ? `/vendor/products/new?draft=${product.id}` : `/vendor/products/${product.id}`;
               const pending = product.product_change_requests?.filter((request) => request.status === "pending") ?? [];
               return (
                 <tr key={product.id} onClick={() => router.push(href)} className="cursor-pointer hover:bg-slate-50">
                   <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
-                    <input type="checkbox" checked={selectedIds.includes(product.id)} disabled={product.status === "archived"} onChange={(event) => toggleSelected(product.id, event.target.checked)} />
+                    <input type="checkbox" checked={selectedIds.includes(product.id)} disabled={product.autosaved || product.status === "archived"} onChange={(event) => toggleSelected(product.id, event.target.checked)} />
                   </td>
                   <td className="px-4 py-3">
-                    <Link href={href} onClick={(event) => event.stopPropagation()} className="font-medium text-ink hover:underline">{product.title}</Link>
+                    <Link href={href} onClick={(event) => event.stopPropagation()} className="font-medium text-ink hover:underline">{product.title?.trim() || (language === "zh" ? "未命名草稿" : "Untitled draft")}</Link>
                     <div className="mt-1 flex flex-wrap gap-1">
                       {pending.some((request) => request.request_type === "edit") && <StatusBadge status="update_pending" label={t("product.filterUpdatePending")} />}
                       {pending.some((request) => request.request_type === "delete") && <StatusBadge status="delete_pending" label={t("product.filterDeletePending")} />}
@@ -216,7 +217,7 @@ export function VendorProductsTable({
                   <td className="px-4 py-3">{product.stock}</td>
                   <td className="px-4 py-3"><StatusBadge status={product.status} label={product.status === "shopify_draft" ? t("product.statusLive") : undefined} /></td>
                   <td className="px-4 py-3">{formatDate(product.created_at)}</td>
-                  <td className="px-2" onClick={event=>event.stopPropagation()}><DuplicateProduct id={product.id} title={product.title}/></td>
+                  <td className="px-2" onClick={event=>event.stopPropagation()}>{!product.autosaved && <DuplicateProduct id={product.id} title={product.title}/>}</td>
                 </tr>
               );
             })}

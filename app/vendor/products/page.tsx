@@ -3,6 +3,7 @@ import { VendorProductsHeader } from "@/components/products/VendorProductsHeader
 import { VendorProductsTable } from "@/components/products/VendorProductsTable";
 import { requireVendor } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export default async function VendorProductsPage({ searchParams }: { searchParams: Promise<{ status?: string; sort?: string; direction?: string }> }) {
   const { vendor } = await requireVendor();
@@ -16,8 +17,24 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   // The embedded relation below only contains pending change requests.
   if (activeStatus === "submitted") query = query.or("status.eq.submitted,product_change_requests.not.is.null");
   if (["draft", "approved", "rejected", "shopify_draft", "archived"].includes(activeStatus)) query = query.eq("status", activeStatus);
-  const { data } = await query.eq("product_change_requests.status","pending");
-  const products = data ?? [];
+  const [result, drafts] = await Promise.all([
+    query.eq("product_change_requests.status","pending"),
+    activeStatus === "draft" ? createAdminClient().from("product_autosaves")
+      .select("id,created_at,title:snapshot->>title,sku:snapshot->>sku,category:snapshot->>category,price:snapshot->>price,stock:snapshot->>stock,has_variants:snapshot->has_variants,product_variants:snapshot->product_variants")
+      .eq("vendor_id", vendor.id) : null
+  ]);
+  if (result.error || drafts?.error) throw result.error ?? drafts?.error;
+  const products = [
+    ...(result.data ?? []),
+    ...(drafts?.data ?? []).map(row => ({
+      ...row, status: "draft", autosaved: true, price: row.price ? Number(row.price) : null, stock: Number(row.stock)
+    }))
+  ];
+  if (drafts?.data.length) {
+    const key = safeSort as "title" | "created_at" | "price" | "stock" | "status";
+    products.sort((a,b) => (safeDirection === "asc" ? 1 : -1) *
+      String(a[key] ?? "").localeCompare(String(b[key] ?? ""), undefined, { numeric: true }));
+  }
   return (
     <DashboardShell role="vendor" title="Products">
       <VendorProductsHeader vendor={vendor.id} activeStatus={activeStatus} sort={sort} direction={direction} />

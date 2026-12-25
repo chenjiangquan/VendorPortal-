@@ -54,8 +54,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
     compare_at_price: mainCompareAtPrice, stock: mainStock, has_variants: hasVariants,
     options, product_variants: variants, product_images: productImages.filter(image => !image.is_temporary)
   });
-  const draft = useProductDraft(snapshot, revision, mode === "create", saving || uploading, temporary,
-    zh ? "更改尚未保存或上传未完成，确定离开？" : "Changes or uploads are still pending. Leave this page?");
+  const draft = useProductDraft(snapshot, revision, mode === "create", saving || uploading, temporary);
   const status: Record<string, string> = zh
     ? { dirty:"尚未保存", saving:"自动保存中…", restored:"已恢复云端草稿", saved:"草稿已自动保存", failed:"自动保存失败，请重试", conflict:"草稿已更改，请刷新页面" }
     : { dirty:"Unsaved changes", saving:"Saving…", restored:"Draft restored", saved:"Draft autosaved", failed:"Autosave failed. Please retry.", conflict:"Draft changed. Reload the page." };
@@ -280,6 +279,16 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
 
   return (
     <form ref={formRef} onSubmit={handleSubmit} aria-busy={saving}>
+      <dialog ref={draft.leaveDialog} aria-labelledby="leave-title" className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-lg p-6 shadow-xl backdrop:bg-black/40">
+        <h2 id="leave-title" className="text-lg font-semibold">{zh ? "确定离开当前页面？" : "Leave this page?"}</h2>
+        <p className="my-4 text-sm text-stone-600">{draft.pendingChanges
+          ? (zh ? "更改尚未保存或上传未完成，离开可能丢失内容。" : "Changes or uploads are pending. You may lose them if you leave.")
+          : (zh ? "产品尚未提交，已自动保存。可在「草稿」中继续编辑。" : "Your product hasn’t been submitted. You can resume it in Drafts.")}</p>
+        <div className="flex justify-end gap-2 text-sm font-semibold">
+          <button type="button" onClick={() => draft.leaveDialog.current?.close()} className="rounded-md border border-line px-3 py-2">{zh ? "继续编辑" : "Keep editing"}</button>
+          <button type="button" onClick={draft.leave} className="rounded-md bg-[#103f27] px-3 py-2 text-white">{zh ? "离开页面" : "Leave page"}</button>
+        </div>
+      </dialog>
       <fieldset disabled={saving} className="min-w-0 space-y-5">
       {!readOnly && (
         <div className="sticky top-0 z-10 mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-panel py-3 md:top-16">
