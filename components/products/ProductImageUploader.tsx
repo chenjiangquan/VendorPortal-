@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { GripVertical, X, Upload } from "lucide-react";
+import { GripVertical, RotateCcw, X, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -17,6 +17,13 @@ export type ProductImageDraft = {
   is_temporary?: boolean;
 };
 
+type UploadJob = {
+  file: File;
+  position: number;
+  image?: ProductImageDraft;
+};
+type Failure = UploadJob & { message: string; retryable: boolean };
+
 export function ProductImageUploader({
   productId,
   vendorId,
@@ -25,7 +32,8 @@ export function ProductImageUploader({
   staging = false,
   onChange,
   onImagesChange,
-  onUploading
+  onUploading,
+  persistRemoval
 }: {
   productId?: string;
   vendorId: string;
@@ -33,80 +41,99 @@ export function ProductImageUploader({
   readOnly?: boolean;
   staging?: boolean;
   onChange?: (count: number) => void;
+  persistRemoval?: (images: ProductImageDraft[]) => Promise<void>;
   onUploading?: (busy: boolean) => void;
   onImagesChange?: (images: ProductImageDraft[]) => void;
 }) {
   const { t } = useI18n();
   const [images, setImages] = useState<ProductImageDraft[]>(sortImages(existing));
   const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [removing, setRemoving] = useState(false);
+  const [failed, setFailed] = useState<Failure[]>([]);
   const uploading = progress.total > 0;
+  const busy = uploading || removing;
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<ProductImageDraft | null>(null);
 
-  function commit(next: ProductImageDraft[]) {
+  function commit(next: ProductImageDraft[], reorder = true) {
     const sorted = next.map((image, index) => ({ ...image, position: index }));
     setImages(sorted);
     onChange?.(sorted.length);
     onImagesChange?.(sorted);
-    if (productId && !staging) {
+    if (reorder && productId && !staging) {
       fetch(`/api/vendor/products/${productId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image_positions: sorted.map((image, index) => ({ id: image.id, position: index })) })
-      }).catch(() => toast.error(t("image.orderFailed")));
+      }).then(res => { if (!res.ok) toast.error(t("image.orderFailed")); }).catch(() => toast.error(t("image.orderFailed")));
     }
   }
 
-  async function upload(files: FileList | null) {
-    if (!files?.length) return;
+  async function upload(jobs: UploadJob[], retry?: Failure) {
+    if (!jobs.length || busy) return;
+    const bucket = createClient().storage.from("product-images");
     onUploading?.(true);
-    setProgress({ done: 0, total: files.length });
-    const supabase = createClient();
-    const uploaded: ProductImageDraft[] = [];
-    for (const file of Array.from(files)) {
-      try {
-      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-        toast.error(t("image.wrongFormat").replace("{file}", () => file.name));
-        continue;
-      }
-      if (file.size > 8 * 1024 * 1024) {
-        toast.error(t("image.tooLarge").replace("{file}", () => file.name));
-        continue;
-      }
-      const safeFileName = createSafeStorageFileName(file);
-      const path = productId
-        ? `${vendorId}/${productId}/${safeFileName}`
-        : `${vendorId}/pending/${safeFileName}`;
-      const { error } = await supabase.storage.from("product-images").upload(path, file);
-      if (error) {
-        toast.error(error.message);
-        continue;
-      }
-      const { data } = supabase.storage.from("product-images").getPublicUrl(path);
-      const draftImage = { id: crypto.randomUUID(), url: data.publicUrl, storage_path: path, alt_text: "", position: images.length + uploaded.length, action: "add" as const };
-      if (!productId || staging) {
-        uploaded.push(draftImage);
-        continue;
-      }
-      const res: Response = await fetch(`/api/vendor/products/${productId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: { url: data.publicUrl, storage_path: path, position: draftImage.position, alt_text: "" } })
-      });
-      const json: { image?: ProductImageDraft; error?: string } = await res.json();
-      if (res.ok && json.image) uploaded.push(json.image);
-      else toast.error(json.error ?? t("image.linkFailed"));
-      } catch {
-        toast.error(t("image.linkFailed"));
-      } finally {
-        setProgress(p => ({ ...p, done: p.done + 1 }));
+    setProgress({ done: 0, total: jobs.length });
+    const results: (ProductImageDraft | Failure)[] = [];
+    let cursor = 0;
+    async function worker() {
+      while (cursor < jobs.length) {
+        const index = cursor++;
+        const job = jobs[index];
+        const { file, position } = job;
+        try {
+          const invalid = !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+            ? t("image.wrongFormat") : file.size > 8 * 1024 * 1024 ? t("image.tooLarge") : null;
+          if (invalid) {
+            results[index] = { ...job, message: invalid.replace("{file}", () => file.name), retryable: false };
+            continue;
+          }
+          if (!job.image) {
+            const path = `${vendorId}/${productId ?? "pending"}/${createSafeStorageFileName(file)}`;
+            const { error } = await bucket.upload(path, file);
+            if (error) throw error;
+            job.image = { id: crypto.randomUUID(), url: bucket.getPublicUrl(path).data.publicUrl,
+              storage_path: path, alt_text: "", position, action: "add" };
+          }
+          if (!productId || staging) {
+            results[index] = job.image;
+            continue;
+          }
+          const res = await fetch(`/api/vendor/products/${productId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image: { ...job.image, action: undefined } })
+          });
+          const json = await res.json();
+          if (!res.ok || !json.image) throw Error();
+          results[index] = json.image;
+        } catch {
+          results[index] = { ...job, retryable: true, message: file.name + ": " +
+            (job.image ? t("image.linkFailed") : t("image.uploadFailed")) };
+        } finally {
+          setProgress(p => ({ ...p, done: p.done + 1 }));
+        }
       }
     }
-    setProgress({ done: 0, total: 0 });
-    onUploading?.(false);
-    if (uploaded.length) {
-      commit([...images, ...uploaded]);
-      toast.success(productId ? t("image.uploaded") : t("image.pending"));
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, worker));
+      const errors = results.filter((r): r is Failure => "file" in r);
+      const uploaded = results.filter((r): r is ProductImageDraft => !("file" in r));
+      const remaining = failed.filter(item => item !== retry);
+      setFailed([...remaining, ...errors]);
+      if (uploaded.length) {
+        const next = [...images];
+        // Leave space in the selection order for earlier files still awaiting retry.
+        const before = retry ? remaining.filter(item => item.position < retry.position).length : 0;
+        next.splice(retry ? Math.max(0, retry.position - before) : next.length, 0, ...uploaded);
+        commit(next, Boolean(retry || errors.length || remaining.length));
+      }
+      if (errors.length) toast.error(t("image.uploadFailed") + " (" + errors.length + "/" + jobs.length + ")");
+      else if (!remaining.length) toast.success(productId ? t("image.uploaded") : t("image.pending"));
+    } finally {
+      setProgress({ done: 0, total: 0 });
+      onUploading?.(false);
     }
   }
 
@@ -124,21 +151,36 @@ export function ProductImageUploader({
   }
 
   async function remove(image: ProductImageDraft) {
-    const supabase = createClient();
-    if (!image.is_temporary && image.storage_path && (!staging || image.action === "add")) await supabase.storage.from("product-images").remove([image.storage_path]);
-    if (productId && !staging) {
-      const res = await fetch(`/api/vendor/products/${productId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ delete_image_id: image.id })
-      });
-      if (!res.ok) {
-        toast.error(t("image.removeFailed"));
-        return;
+    if (busy) return;
+    setRemoving(true);
+    onUploading?.(true);
+    const next = images.filter(item => item.id !== image.id).map((item, position) => ({ ...item, position }));
+    try {
+      if (productId && !staging) {
+        const res = await fetch(`/api/vendor/products/${productId}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ delete_image_id: image.id })
+        });
+        if (!res.ok || (await res.json()).storage_path !== image.storage_path) throw Error();
+      } else if (persistRemoval) {
+        await persistRemoval(next.filter(item => !item.is_temporary));
       }
+      commit(next);
+      toast.success(t("image.removed"));
+      if (!image.is_temporary && image.storage_path && (!staging || image.action === "add")) {
+        try {
+          const { error } = await createClient().storage.from("product-images").remove([image.storage_path]);
+          if (error) throw error;
+        } catch {
+          toast.error(t("image.cleanupFailed"));
+        }
+      }
+    } catch {
+      toast.error(t("image.removeFailed"));
+    } finally {
+      setRemoving(false);
+      onUploading?.(false);
     }
-    commit(images.filter((item) => item.id !== image.id));
-    toast.success(t("image.removed"));
   }
 
   function moveByDrag(targetId: string) {
@@ -161,8 +203,21 @@ export function ProductImageUploader({
               <Upload className="h-6 w-6 text-slate-500" />
               <span className="mt-3 text-sm font-semibold text-ink">{uploading ? t("image.uploading") : t("image.upload")}</span>
               <span className="mt-1 text-xs text-slate-500">{t("image.uploadHelp")}</span>
-              <input type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={uploading} onChange={event => { const el = event.currentTarget; void upload(el.files).finally(() => { el.value = ""; }); }} />
+              <input type="file" multiple accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={event => { const el = event.currentTarget; void upload(Array.from(el.files ?? [], (file, i) => ({ file, position: images.length + failed.length + i }))); el.value = ""; }} />
             </label>
+            {failed.length > 0 && <ul role="alert" className="space-y-2 text-sm text-red-800">
+              {failed.map((item, index) => (
+                <li key={index} className="flex items-center gap-2 rounded-md bg-red-50 px-3 py-2">
+                  <span className="min-w-0 flex-1 break-words">{item.message}</span>
+                  {item.retryable && <button type="button" disabled={busy} onClick={() => upload([{...item}], item)}
+                    className="flex items-center gap-1 font-semibold disabled:opacity-50">
+                    <RotateCcw size={15}/>{t("image.retry")}
+                  </button>}
+                  <button type="button" disabled={busy} title={t("common.close")} className="p-1"
+                    onClick={() => setFailed(failed.filter(f => f !== item))}><X size={16}/></button>
+                </li>
+              ))}
+            </ul>}
             {uploading && <div role="status" className="flex items-center gap-3 text-xs tabular-nums">
               <progress className="h-2 w-full accent-[#103f27]" aria-label={t("image.uploading")} value={progress.done} max={progress.total}/>
               {progress.done}/{progress.total}
@@ -172,10 +227,11 @@ export function ProductImageUploader({
           <div className="border-t border-line pt-3">
             <h3 className="text-sm font-semibold">{t("image.referenceTitle")}</h3>
             <p className="mt-1 text-sm text-stone-600">{t("image.referenceHelp")}</p>
-            <div className="mt-3 grid max-w-xl grid-cols-3 gap-2 sm:gap-4">
-              {/* Show three square crops from the existing two-column reference sheet. */}
+            <div className="mt-3 grid max-w-3xl grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4">
+              {/* Square crops from the existing two-column reference sheet. */}
               {([
                 ["image.mainExample", "1% top"],
+                ["image.sceneExample", "right top"],
                 ["image.detailExample", "right center"],
                 ["image.sizeExample", "right bottom"]
               ] as const).map(([key, position]) => (
@@ -190,11 +246,11 @@ export function ProductImageUploader({
         </div>
       )}
 
-      <fieldset disabled={uploading} className="mt-3 grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+      <fieldset disabled={busy} className="mt-3 grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
         {images.map((image, index) => (
           <div
             key={image.id}
-            draggable={!readOnly && !uploading}
+            draggable={!readOnly && !busy}
             onDragStart={() => setDraggingId(image.id)}
             onDragEnd={() => setDraggingId(null)}
             onDragOver={(event) => {

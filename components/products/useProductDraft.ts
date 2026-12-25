@@ -65,6 +65,7 @@ export function useProductDraft(snapshot: string, initialRevision: string | unde
       return revision.current;
     },
     discard: () => write(null),
+    saveImages: (images: unknown[]) => write(JSON.stringify({ ...JSON.parse(snapshot), product_images: images })),
     finish: () => { done.current = true; }
   };
 }

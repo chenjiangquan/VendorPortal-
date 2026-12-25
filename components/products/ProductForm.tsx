@@ -315,6 +315,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
           readOnly={readOnly}
           staging={isChangeRequest}
           onUploading={setUploading}
+          persistRemoval={mode === "create" ? draft.saveImages : undefined}
           onChange={setImageCount}
           onImagesChange={setProductImages}
         />

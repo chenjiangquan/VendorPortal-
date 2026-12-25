@@ -16,6 +16,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     if (body.image) {
       const { data, error } = await ctx.supabase.from("product_images").insert({ ...body.image, product_id: id, vendor_id: ctx.vendor.id }).select().single();
+      // A retry may arrive after the first insert succeeded but its response was lost.
+      if (error?.code === "23505" && body.image.id) {
+        const { data: linked } = await ctx.supabase.from("product_images").select("*")
+          .eq("id", body.image.id).eq("product_id", id).eq("vendor_id", ctx.vendor.id)
+          .eq("storage_path", body.image.storage_path).maybeSingle();
+        if (linked) return NextResponse.json({ image: linked });
+      }
       if (error) return NextResponse.json({ error: error.message }, { status: 400 });
       return NextResponse.json({ image: data });
     }
@@ -34,14 +41,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     if (body.delete_image_id) {
-      const { error } = await ctx.supabase
+      const { data, error } = await ctx.supabase
         .from("product_images")
         .delete()
         .eq("id", body.delete_image_id)
         .eq("product_id", id)
-        .eq("vendor_id", ctx.vendor.id);
+        .eq("vendor_id", ctx.vendor.id)
+        .select("storage_path").single();
       if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, storage_path: data.storage_path });
     }
 
     if (Array.isArray(body.image_positions)) {
