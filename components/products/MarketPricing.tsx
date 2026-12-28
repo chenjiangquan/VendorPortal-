@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCheck } from "lucide-react";
-import { useState } from "react";
+import { CheckCheck, MinusCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
@@ -16,12 +16,12 @@ function Toggle({ label, checked, disabled, change }: { label: string; checked: 
   </button>;
 }
 
-function Amount({ label, value, disabled, change, yen, currency }: {
-  label: string; value: string; disabled?: boolean; change: (value:string)=>void; yen: boolean; currency?: string;
+function Amount({ label, value, disabled, change, yen, currency, invalid }: {
+  label: string; value: string; disabled?: boolean; change: (value:string)=>void; yen: boolean; currency?: string; invalid?: boolean;
 }) {
   return <label className="min-w-0 text-xs font-medium text-slate-600">{label}
     <span className="relative block">
-      <input inputMode="decimal" disabled={disabled} className={currency ? field + " pr-14" : field} value={value} onChange={e => {
+      <input inputMode="decimal" disabled={disabled} aria-invalid={invalid} className={field + (currency ? " pr-14" : "") + " aria-invalid:border-red-600 aria-invalid:bg-red-50"} value={value} onChange={e => {
         const v = e.target.value.replace(",", ".");
         if ((yen ? /^\d{0,8}$/ : /^(?:\d{1,8}(?:\.\d{0,2})?)?$/).test(v)) change(v);
       }} />
@@ -42,29 +42,89 @@ export function MarketSettings({ initial }: { initial: Settings }) {
   const names = new Intl.DisplayNames(language, { type: "region" });
   const router = useRouter();
   const [settings, set] = useState(initial);
+  const [saved, setSaved] = useState(initial);
+  const [filter, setFilter] = useState("all");
+  const [currency, selectCurrency] = useState("");
+  const [amount, setAmount] = useState("");
+  const [validate, setValidate] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
-  const enabledCount = orderedCountries.filter(code => settings[code]?.enabled).length;
+  const enabled = orderedCountries.filter(code => settings[code]?.enabled);
+  const enabledCount = enabled.length;
+  const allOn = enabledCount === orderedCountries.length;
+  const units = [...new Set(enabled.map(code => currencies[code]))];
+  const unit = units.includes(currency) ? currency : units[0];
+  const group = enabled.filter(code => currencies[code] === unit);
+  const missing = enabled.filter(code => !settings[code].shipping);
+  const dirty = orderedCountries.some(code =>
+    !!settings[code]?.enabled !== !!saved[code]?.enabled ||
+    (settings[code]?.shipping ?? "") !== (saved[code]?.shipping ?? ""));
   const countries = orderedCountries.filter(code =>
+    (filter === "all" || !!settings[code]?.enabled === (filter === "on")) &&
     [code, names.of(code), currencies[code]].some(text => text?.toLowerCase().includes(query))
   );
   const [busy, saving] = useState(false);
-  function enableAll() {
+  useEffect(() => {
+    if (!dirty) return;
+    const message = zh ? "国家和运费设置尚未保存，确定离开吗？" : "Leave without saving your market settings?";
+    function unload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    function navigate(event: MouseEvent) {
+      const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>("a[href]");
+      if (!link || link.target === "_blank" || link.hasAttribute("download") ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (!window.confirm(message)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", navigate, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      document.removeEventListener("click", navigate, true);
+    };
+  }, [dirty, zh]);
+
+  useEffect(() => { setAmount(""); }, [unit]);
+
+  function toggleAll() {
     set(Object.fromEntries(orderedCountries.map(code => [
-      code, { enabled: true, shipping: settings[code]?.shipping ?? "" }
+      code, { enabled: !allOn, shipping: settings[code]?.shipping ?? "" }
     ])));
     setSearch("");
+    setFilter("all");
+    setValidate(false);
+  }
+
+  function applyShipping(codes: string[], shipping: string) {
+    const next = { ...settings };
+    for (const code of codes) next[code] = { ...settings[code], shipping };
+    set(next);
+    setAmount("");
   }
 
   async function save() {
-    if (Object.values(settings).some(row => row.enabled && !row.shipping)) {
-      toast.error(zh ? "请填写单件运费，包邮填 0。" : "Enter delivery per item. Use 0 for free delivery.");
+    if (missing.length) {
+      setValidate(true);
+      setFilter("all");
+      setSearch("");
+      requestAnimationFrame(() => {
+        const first = list.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+        first?.focus({ preventScroll: true });
+        first?.scrollIntoView({ block: "center" });
+      });
       return;
     }
     saving(true);
     try {
       const res = await fetch("/api/vendor/markets", { method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(settings) });
       if (!res.ok) throw Error();
+      setSaved(settings);
+      setValidate(false);
       toast.success(zh ? "市场设置已保存" : "Markets saved");
       router.refresh();
     } catch { toast.error(zh ? "保存失败，请重试" : "Could not save markets"); }
@@ -74,10 +134,10 @@ export function MarketSettings({ initial }: { initial: Settings }) {
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">{zh ? "新商品销售国家" : "Countries for new products"} ({enabledCount}/{orderedCountries.length})</h2>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy || enabledCount === orderedCountries.length} onClick={enableAll}
+        <button type="button" disabled={busy} onClick={toggleAll}
           className="flex items-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-medium text-[#103f27] disabled:opacity-50">
-          <CheckCheck className="size-4" aria-hidden="true" />
-          {zh ? "全部开启" : "Enable all"}{query && ` (${orderedCountries.length})`}
+          {allOn ? <MinusCircle className="size-4" aria-hidden="true" /> : <CheckCheck className="size-4" aria-hidden="true" />}
+          {allOn ? (zh ? "关闭全部" : "Disable all") : (zh ? "全部开启" : "Enable all")}{(query || filter !== "all") && ` (${orderedCountries.length})`}
         </button>
         <button type="button" disabled={busy} onClick={save} className="rounded-md bg-[#103f27] px-4 py-2 text-sm text-white disabled:opacity-60">{zh ? "保存设置" : "Save changes"}</button>
       </div>
@@ -85,10 +145,35 @@ export function MarketSettings({ initial }: { initial: Settings }) {
     <p className="mb-3 text-sm text-amber-800">{availableCountries.length
       ? (zh ? "关闭国家将停售该国的分国定价商品。默认运费仅用于新报价。" : "Turning off a country stops sales of market-priced products there. Default delivery applies to new quotes only.")
       : (zh ? "试用模式：仅保存至商家后台，未同步到 Shopify。" : "Preview: saved in the portal only. Shopify sync is off.")}</p>
-    <input type="search" className={field + " mb-3"} value={search} onChange={e=>setSearch(e.target.value)}
+    {enabledCount > 0 && <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-line bg-white p-4">
+      <label className="text-xs font-medium text-slate-600">{zh ? "币种" : "Currency"}
+        <select className={field + " block"} disabled={busy} value={unit} onChange={e=>selectCurrency(e.target.value)}>
+          {units.map(u => <option key={u}>{u}</option>)}
+        </select>
+      </label>
+      <Amount label={zh ? "批量设置默认单件运费" : "Default delivery per item"} value={amount} change={setAmount} currency={unit} yen={unit==="JPY"} disabled={busy} />
+      <button type="button" className="rounded-md border border-line px-3 py-2 text-sm font-medium disabled:opacity-50"
+        disabled={busy || !amount} onClick={()=>applyShipping(group, amount)}>
+        {zh ? `应用到全部 ${unit} 国家 (${group.length})` : `Apply to all ${unit} countries (${group.length})`}
+      </button>
+      <button type="button" className="rounded-md border border-line px-3 py-2 text-sm font-medium text-[#103f27] disabled:opacity-50"
+        disabled={busy} onClick={()=>applyShipping(enabled, "0")}>
+        {zh ? "已开启国家全部包邮" : "Free delivery for all enabled countries"} ({enabledCount})
+      </button>
+    </div>}
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      {["all","on","off"].map((key,i)=><button type="button" key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}
+        className="rounded-md border border-line bg-white px-3 py-2 text-sm aria-pressed:bg-[#103f27] aria-pressed:text-white">
+        {(zh ? ["全部","已开启","未开启"] : ["All","Enabled","Disabled"])[i]} ({[orderedCountries.length,enabledCount,orderedCountries.length-enabledCount][i]})
+      </button>)}
+    <input type="search" className={field + " mt-0 flex-1 basis-52"} value={search} onChange={e=>setSearch(e.target.value)}
       aria-label={zh ? "搜索国家或币种" : "Search country or currency"}
       placeholder={zh ? "搜索国家或币种" : "Search country or currency"} />
-    <div className="divide-y divide-line rounded-lg border border-line bg-white">
+    </div>
+    {validate && missing.length > 0 && <p className="mb-3 text-sm text-red-700" role="alert">
+      {zh ? `还有 ${missing.length} 个国家未填运费，包邮请填 0。` : `Missing delivery rates: ${missing.length}. Enter 0 for free delivery.`}
+    </p>}
+    <div ref={list} className="divide-y divide-line rounded-lg border border-line bg-white">
       {!countries.length && <p className="p-4 text-sm">{zh ? "未找到国家" : "No countries found"}</p>}
       {countries.map(code => {
         const currency = currencies[code];
@@ -101,6 +186,7 @@ export function MarketSettings({ initial }: { initial: Settings }) {
           {!!availableCountries.length && !availableCountries.includes(code) &&
             <span className="text-xs text-amber-800">{zh ? "仅预设" : "Preview only"}</span>}
           {row.enabled && <Amount label={zh ? "默认单件运费" : "Default delivery per item"} currency={currency} value={row.shipping} yen={code==="JP"} disabled={busy}
+              invalid={validate && !row.shipping}
               change={shipping=>set({...settings,[code]:{...row,shipping}})} />}
         </div>;
       })}

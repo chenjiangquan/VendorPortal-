@@ -21,7 +21,10 @@ export async function PUT(request: Request) {
   }
   if (availableCountries.length) {
     try {
-      await updateMarketAccess(shopifyGraphQL, ctx.vendor.id, parsed.data);
+      const previous = await marketSettings(ctx.vendor.id);
+      if (availableCountries.some(code => !!previous[code]?.enabled !== !!parsed.data[code]?.enabled)) {
+        await updateMarketAccess(shopifyGraphQL, ctx.vendor.id, parsed.data);
+      }
     } catch {
       return Response.json({ error: "Catalog changes not confirmed. Retry to reconcile." }, { status: 502 });
     }
