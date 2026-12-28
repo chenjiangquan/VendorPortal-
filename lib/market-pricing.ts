@@ -1,0 +1,68 @@
+import { z } from "zod";
+
+export const currencies: Record<string, string> = {
+  US: "USD", CA: "USD", MX: "MXN", GB: "GBP", IE: "EUR", DE: "EUR", FR: "EUR",
+  IT: "EUR", ES: "EUR", NL: "EUR", BE: "EUR", AT: "EUR", SE: "SEK", DK: "DKK",
+  PL: "PLN", CH: "CHF", AU: "AUD", NZ: "NZD", JP: "JPY", SG: "SGD", AE: "AED", SA: "SAR"
+};
+export const availableCountries = (process.env.NEXT_PUBLIC_VENDOR_MARKETS ?? "").split(",")
+  .map(code => code.trim().toUpperCase()).filter(code => Object.hasOwn(currencies, code));
+
+const country = z.string().regex(/^[A-Z]{2}$/).refine(code => Object.hasOwn(currencies, code));
+const amount = z.string().regex(/^(?:\d{1,8}(?:\.\d{0,2})?)?$/);
+export const settingsSchema = z.record(country, z.object({ enabled: z.boolean(), shipping: amount }));
+export type Settings = z.infer<typeof settingsSchema>;
+export const pricingSchema = z.record(country, z.object({
+  currency: z.string().length(3),
+  items: z.record(z.string().startsWith("[").max(1000), z.object({
+    price: amount, shipping: amount, compare: amount
+  }))
+}));
+export type Pricing = z.infer<typeof pricingSchema>;
+export type OptionValues = { option1_value?: string | null; option2_value?: string | null; option3_value?: string | null };
+export function priceKey(row: OptionValues) {
+  return JSON.stringify([row.option1_value, row.option2_value, row.option3_value].map(s => s?.trim() || ""));
+}
+export function enabledMarkets(settings: Settings) {
+  return availableCountries.filter(code => settings[code]?.enabled);
+}
+
+type WorkbookRow = OptionValues & { price: number | null; compare_at_price: number | null };
+export function workbookPricing(codes: string[], settings: Settings, rows: WorkbookRow[]): Pricing {
+  if (!codes.length || codes.some(code => !settings[code]?.enabled || !settings[code].shipping ||
+      currencies[code] !== currencies[codes[0]])) throw Error("Choose enabled markets with one currency and delivery rates.");
+  return Object.fromEntries(codes.map(code => [code, {
+    currency: currencies[code],
+    items: Object.fromEntries(rows.map(row => [
+      priceKey(row),
+      { price: String(row.price), compare: String(row.compare_at_price ?? ""), shipping: settings[code].shipping }
+    ]))
+  }]));
+}
+
+export function total(price: string, shipping: string) {
+  return ((Math.round(Number(price) * 100) + Math.round(Number(shipping) * 100)) / 100).toFixed(2);
+}
+
+export function pricingIssue(prices: Pricing, allowed: string[], variants: OptionValues[], submit: boolean, zh = false) {
+  const keys = variants.map(priceKey);
+  if (submit && (!Object.keys(prices).length || !allowed.length))
+    return zh ? "请至少开启一个销售国家。" : "Enable at least one sales country.";
+  if (submit && (!keys.length || new Set(keys).size !== keys.length))
+    return zh ? "请检查规格是否重复或缺失。" : "Check for missing or duplicate variants.";
+  for (const [code, market] of Object.entries(prices)) {
+    if (!allowed.includes(code) || market.currency !== currencies[code])
+      return code + (zh ? "：市场已关闭或币种已变更，请刷新。" : ": Market unavailable or currency changed. Refresh the page.");
+    for (const key of keys) {
+      const item = market.items[key];
+      if (submit && (!item || !(Number(item.price) > 0) || !item.shipping))
+        return code + (zh ? "：请填写每个规格的售价和运费，包邮填 0。" : ": Enter price and shipping for each variant. Use 0 for free shipping.");
+      if (!item) continue;
+      if (market.currency === "JPY" && Object.values(item).some(v => v.includes(".")))
+        return zh ? "日元价格需为整数。" : "Enter whole yen amounts.";
+      if (item.compare && item.price && Number(item.compare) <= Number(item.price))
+        return zh ? "折扣前价格必须高于售价。" : "Compare-at price must exceed the item price.";
+    }
+    if (Object.keys(market.items).some(key => !keys.includes(key))) return "Variant prices are out of date.";
+  }
+}

@@ -41,6 +41,7 @@ export function VariantEditor({
   enabled,
   options,
   variants,
+  hidePrices,
   basePrice,
   baseSku,
   baseStock,
@@ -52,6 +53,7 @@ export function VariantEditor({
   enabled: boolean;
   options: ProductOption[];
   variants: VariantRow[];
+  hidePrices?: boolean;
   basePrice: number;
   baseSku: string;
   baseStock: number;
@@ -178,7 +180,7 @@ export function VariantEditor({
                 <thead className="bg-panel text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-3 py-3">{t("product.variant")}</th>
-                    <th className="px-3 py-3">
+                    <th hidden={hidePrices} className="px-3 py-3">
                       <VariantHeaderBulkField
                         label={t("product.price")}
                         value={bulkPrice}
@@ -191,7 +193,7 @@ export function VariantEditor({
                         }}
                       />
                     </th>
-                    <th className="px-3 py-3">
+                    <th hidden={hidePrices} className="px-3 py-3">
                       <VariantHeaderBulkField
                         label={t("product.compare")}
                         help={<CompareAtPriceHelp />}
@@ -224,8 +226,8 @@ export function VariantEditor({
                   {variants.map((variant, index) => (
                     <tr key={index}>
                       <td className="px-3 py-3 font-medium">{[variant.option1_value, variant.option2_value, variant.option3_value].filter(Boolean).join(" / ")}</td>
-                      <td className="px-3 py-3"><MoneyCellInput value={variant.price ?? ""} readOnly={readOnly} onChange={(value) => updateVariant(variants, index, { price: Number(value) }, onVariantsChange)} /></td>
-                      <td className="px-3 py-3"><MoneyCellInput value={variant.compare_at_price ?? ""} readOnly={readOnly} onChange={(value) => updateVariant(variants, index, { compare_at_price: value ? Number(value) : null }, onVariantsChange)} /></td>
+                      <td hidden={hidePrices} className="px-3 py-3"><MoneyCellInput value={variant.price ?? ""} readOnly={readOnly} onChange={(value) => updateVariant(variants, index, { price: Number(value) }, onVariantsChange)} /></td>
+                      <td hidden={hidePrices} className="px-3 py-3"><MoneyCellInput value={variant.compare_at_price ?? ""} readOnly={readOnly} onChange={(value) => updateVariant(variants, index, { compare_at_price: value ? Number(value) : null }, onVariantsChange)} /></td>
                       <td className="px-3 py-3"><CellInput value={variant.sku ?? ""} readOnly={readOnly} onChange={(value) => updateVariant(variants, index, { sku: value }, onVariantsChange)} /></td>
                       <td className="px-3 py-3"><CellInput type="number" value={variant.stock ?? 0} readOnly={readOnly} onChange={(value) => updateVariant(variants, index, { stock: Number(value) }, onVariantsChange)} /></td>
                     </tr>

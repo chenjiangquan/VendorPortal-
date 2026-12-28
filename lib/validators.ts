@@ -1,3 +1,4 @@
+import { pricingSchema } from "./market-pricing";
 import { z } from "zod";
 
 const optionalMoney = z.preprocess((value) => value === "" || value === undefined ? null : value, z.coerce.number().optional().nullable());
@@ -17,6 +18,7 @@ export const vendorCreateSchema = z.object({
 });
 
 const productDraftBaseSchema = z.object({
+  market_pricing: pricingSchema.optional(),
   title: z.string().min(3),
   description: z.string().optional().nullable(),
   description_data: z.unknown().optional().nullable(),

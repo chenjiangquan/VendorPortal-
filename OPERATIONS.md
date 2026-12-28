@@ -1,5 +1,12 @@
 # Direct Source Home · 订单与商家运营
 
+## 分国定价预览（仅限隔离测试环境）
+
+1. 在已运行 001 至 019 的测试库执行 `supabase/migrations/020_vendor_markets.sql`。不要连接正式店或生产数据库。
+2. 在构建和运行环境设置 `NEXT_PUBLIC_VENDOR_MARKETS=GB,US,CA`，重新构建。未配置时默认关闭。商家在 `/vendor/markets` 启用国家，设置默认单件运费，包邮填 0。
+3. 验证新商品：未开国家只能存无价草稿；开通后按国家、规格报价。美国和加拿大分别报价，均使用 USD。单件 500 加运费 50，含运费售价为 550。Excel 可同时勾选多个同币种国家，共用商品价、分别加运费。未配置开关时，商家可直接访问 `/vendor/markets` 使用示例运费预览导入，不能保存或提交。旧商品不自动迁移。
+4. 预览商品仅供后台审核，不可发布。上线前需完成 Shopify 独立市场目录、配送免重复收费、结账验证及订单运费拆分结算。
+
 ## 启用顺序
 
 1. 在测试环境先运行 `node --experimental-strip-types --test scripts/operations.test.mjs`。确认目标 Supabase 已有 001–014 和数据库备份，按变更窗口执行 `supabase/migrations/015_operations.sql` 一次。执行时刻为新订单邮件起点，历史订单不会批量触发新单邮件。

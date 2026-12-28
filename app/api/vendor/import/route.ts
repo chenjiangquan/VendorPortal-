@@ -1,3 +1,5 @@
+import { availableCountries } from "@/lib/market-pricing";
+import { marketError } from "@/lib/vendor-markets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireVendorApi } from "@/lib/permissions";
 import { productDraftSchema } from "@/lib/validators";
@@ -22,10 +24,14 @@ export async function POST(request: Request) {
   ) {
     return new Response("Invalid image", { status: 400 });
   }
+  const issue = await marketError(ctx.vendor.id, p, !!availableCountries.length, true);
+  if (issue) return new Response(issue, { status: 400 });
+  if (p.market_pricing && new Set(Object.values(p.market_pricing).map(m => m.currency)).size > 1)
+    return new Response("Use one currency per workbook.", { status: 400 });
   p.product_type = p.product_type || inferProductType(p.title, p.category);
-  const { data, error } = await db.rpc("import_draft", { factory: ctx.vendor.id, doc: p });
+  const { data, error } = await db.rpc(p.market_pricing ? "import_market_draft" : "import_draft", { factory: ctx.vendor.id, doc: p });
   // Before migration 015, use the existing vendor-scoped draft endpoint.
-  if (error?.code === "PGRST202") {
+  if (!p.market_pricing && error?.code === "PGRST202") {
     const { POST: saveDraft } = await import("../products/route");
     const result = await saveDraft(new Request(request.url, { method: "POST", body: JSON.stringify(p) }));
     if (!result.ok) return new Response("Check your drafts before retrying", { status: 502 });

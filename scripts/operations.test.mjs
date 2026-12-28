@@ -123,6 +123,16 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     const revision = crypto.randomUUID();
     await one("insert into product_autosaves values($1,$2,'{}')", [vendor.id, revision]);
     await db.exec(readFileSync("supabase/migrations/019_multiple_product_autosaves.sql", "utf8"));
+    await db.exec(readFileSync("supabase/migrations/020_vendor_markets.sql", "utf8"));
+    await db.exec("begin");
+    const rates = { US: {currency:"USD", items:{ '["","",""]': { price:"500", shipping:"50", compare:"" } }} };
+    const marketDoc = { title:"US sofa", market_pricing:rates, price:null, stock:3, variants:[], has_variants:false, pending_images:[] };
+    const managed = await one("select create_market_draft($1,null,$2,'[]','[]') product", [vendor.id, JSON.stringify(marketDoc)]);
+    assert.deepEqual(managed.product.market_pricing, rates);
+    assert.equal(managed.product.price, null);
+    const imported = await one("select import_market_draft($1,$2) id", [vendor.id, JSON.stringify({...marketDoc,sku:"market-1"})]);
+    assert.deepEqual((await one("select market_pricing from vendor_products where id=$1",[imported.id])).market_pricing, rates);
+    await db.exec("rollback");
     const otherDraft = await one("insert into product_autosaves(vendor_id,revision,snapshot) values($1,gen_random_uuid(),'{}') returning id", [vendor.id]);
     const createDraft = (photos) => one("select create_vendor_draft($1,null,$2,$3,$4,$5) product", [
       vendor.id, JSON.stringify({ title: "Atomic draft", price: 199.99, stock: 14, tags: ["Oak"] }),
@@ -137,6 +147,8 @@ test("migration, notification dedupe, capture, delivery boundary, manual settlem
     await assert.rejects(createDraft([photo]), /Draft changed/);
     assert.deepEqual((await db.query("select id from product_autosaves")).rows, [otherDraft]);
     assert.equal(product.status, "draft");
+    assert.equal(product.market_pricing, null);
+    assert.equal(Number(product.price), 199.99);
     assert.deepEqual(product.tags, ["Oak"]);
     assert.equal((await one("select sku from product_variants where product_id=$1", [product.id])).sku, "test-180");
     assert.equal((await one("select url from product_images where product_id=$1", [product.id])).url, photo.url);

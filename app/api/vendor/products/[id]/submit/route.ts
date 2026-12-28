@@ -1,3 +1,4 @@
+import { marketError } from "@/lib/vendor-markets";
 import { NextResponse } from "next/server";
 import { requireVendorApi } from "@/lib/permissions";
 import { buildDescriptionHtml, furnitureIssue, normaliseDescriptionData, titleCaseRequiredDescriptionDetails, titleCaseText } from "@/lib/product-description";
@@ -11,13 +12,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
 
-    const { data: existing } = await ctx.supabase.from("vendor_products").select("id,status").eq("id", id).eq("vendor_id", ctx.vendor.id).single();
+    const { data: existing } = await ctx.supabase.from("vendor_products").select("*").eq("id", id).eq("vendor_id", ctx.vendor.id).single();
     if (!existing) return NextResponse.json({ error: "Product not found" }, { status: 404 });
     if (!["draft", "rejected"].includes(existing.status)) return NextResponse.json({ error: "Only draft or rejected products can be submitted." }, { status: 403 });
 
     if (Object.keys(body).length) {
       const parsed = productDraftPartialSchema.safeParse(body);
       if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Product data is invalid." }, { status: 400 });
+      const issue = await marketError(ctx.vendor.id, parsed.data, existing.market_pricing != null, true);
+      if (issue) return NextResponse.json({ error: issue }, { status: 400 });
       const saveResult = await saveDraftSnapshot(ctx.supabase, parsed.data, id, ctx.vendor.id);
       if (saveResult.error) return NextResponse.json({ error: saveResult.error.message }, { status: 400 });
     }
@@ -25,7 +28,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const productResult = await ctx.supabase.from("vendor_products").select("*, product_images(id), product_variants(*)").eq("id", id).eq("vendor_id", ctx.vendor.id).single();
     if (productResult.error || !productResult.data) return NextResponse.json({ error: productResult.error?.message ?? "Product not found" }, { status: 404 });
     const product = productResult.data;
-    const validationError = validateProductForSubmit(product, body);
+    const validationError = await marketError(ctx.vendor.id, product, existing.market_pricing != null, true) || validateProductForSubmit(product, body);
     if (validationError) return NextResponse.json({ error: validationError }, { status: 400 });
 
     const submittedDescriptionData = titleCaseRequiredDescriptionDetails(normaliseDescriptionData(product.description_data));
@@ -102,10 +105,10 @@ function validateProductForSubmit(product: any, body: Record<string, unknown>) {
   if (product.has_variants) {
     const variants = product.product_variants ?? [];
     if (!variants.length) return "Please add at least one variant.";
-    if (variants.some((variant: any) => variant.price === null || variant.price === undefined || Number(variant.price) <= 0)) return "Please complete price for all variants before submitting.";
+    if (!product.market_pricing && variants.some((variant: any) => variant.price === null || variant.price === undefined || Number(variant.price) <= 0)) return "Please complete price for all variants before submitting.";
     if (variants.some((variant: any) => variant.stock === null || variant.stock === undefined || Number(variant.stock) < 0)) return "Please complete stock for all variants before submitting.";
   } else {
-    if (!product.price || Number(product.price) <= 0) return "Please complete Price before submitting.";
+    if (!product.market_pricing && (!product.price || Number(product.price) <= 0)) return "Please complete Price before submitting.";
     if (product.stock === null || product.stock === undefined || Number(product.stock) < 0) return "Please complete Stock before submitting.";
   }
 

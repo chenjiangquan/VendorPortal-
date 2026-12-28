@@ -1,5 +1,7 @@
 "use client";
 
+import { MarketPricing } from "./MarketPricing";
+import { currencies, enabledMarkets, priceKey, pricingIssue, total, type Pricing, type Settings } from "@/lib/market-pricing";
 import { useProductDraft } from "./useProductDraft";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -19,7 +21,7 @@ import { inferProductType } from "@/lib/product-type";
 import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n";
 
-export function ProductForm({ product, mode = "create", readOnly = false, vendorId, revision }: { revision?: string; product?: any; mode?: "create" | "edit" | "change-request"; readOnly?: boolean; vendorId?: string }) {
+export function ProductForm({ product, mode = "create", readOnly = false, vendorId, revision, markets = null }: { markets?: Settings | null; revision?: string; product?: any; mode?: "create" | "edit" | "change-request"; readOnly?: boolean; vendorId?: string }) {
   const router = useRouter();
   const { t, language } = useI18n();
   const zh = language === "zh";
@@ -50,17 +52,29 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   const [imageCount, setImageCount] = useState(initialImages.length);
   const [productImages, setProductImages] = useState<ProductImageDraft[]>(initialImages);
   const [hasVariants, setHasVariants] = useState(Boolean(product?.has_variants));
-  const [mainPrice, setMainPrice] = useState(String(product?.price ?? ""));
-  const [mainCompareAtPrice, setMainCompareAtPrice] = useState(String(product?.compare_at_price ?? ""));
+  const [mainPrice, setMainPrice] = useState(markets ? "" : String(product?.price ?? ""));
+  const [mainCompareAtPrice, setMainCompareAtPrice] = useState(markets ? "" : String(product?.compare_at_price ?? ""));
   const [mainStock, setMainStock] = useState(String(product?.stock ?? 0));
   const [options, setOptions] = useState<ProductOption[]>(Array.isArray(product?.options) && product.options.length ? product.options : [{ name: "Size", values: [] }]);
-  const [variants, setVariants] = useState<VariantRow[]>(product?.product_variants ?? []);
+  const [variants, setVariants] = useState<VariantRow[]>(() => (product?.product_variants ?? []).map((v: VariantRow) =>
+    markets ? { ...v, price: null, compare_at_price: null } : v));
+  const countries = enabledMarkets(markets ?? {});
+  const [quotes, setQuotes] = useState<Pricing>(() => product?.market_pricing ??
+    Object.fromEntries(countries.map(code => [code, { currency: currencies[code], items: {} }])));
+  const marketRows = hasVariants ? variants : [{}];
+  const activeKeys = new Set(marketRows.map(priceKey));
+  const pricing: Pricing = {};
+  for (const code of countries) {
+    const quote = quotes[code];
+    if (quote) pricing[code] = { ...quote, items: Object.fromEntries(Object.entries(quote.items).filter(([key]) => activeKeys.has(key))) };
+  }
   const endpoint = mode === "create" ? "/api/vendor/products" : `/api/vendor/products/${product.id}`;
   const isChangeRequest = mode === "change-request";
   const productType = useMemo(() => inferProductType(title, category), [title, category]);
 
   const temporary = productImages.some(image => image.is_temporary);
   const snapshot = JSON.stringify({
+    ...(markets && { market_pricing: pricing }),
     title, overview: overviewText, details: [...details, ...specs], ...selection, sku, price: mainPrice,
     compare_at_price: mainCompareAtPrice, stock: mainStock, has_variants: hasVariants,
     options, product_variants: variants, product_images: productImages.filter(image => !image.is_temporary)
@@ -78,7 +92,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
     const descriptionData = normaliseForSubmit ? titleCaseRequiredDescriptionDetails(rawDescriptionData) : rawDescriptionData;
     const normalisedTitle = normaliseForSubmit ? titleCaseText(title) : title;
     const compareAtPrice = optionalNumber(mainCompareAtPrice);
-    const mainProductPrice = hasVariants ? null : requiredNumber(mainPrice);
+    const mainProductPrice = markets || hasVariants ? null : requiredNumber(mainPrice);
     const mainProductStock = hasVariants ? null : requiredNumber(mainStock);
     const pendingImages = imagesForPayload.flatMap((image, index) => image.action === "add" ? [{
       url: image.url,
@@ -88,6 +102,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
     }] : []);
     const payload: Record<string, unknown> = {
       ...Object.fromEntries(formData.entries()),
+      ...(markets && { market_pricing: pricing }),
       title: normalisedTitle,
       product_type: productType || null,
       price: mainProductPrice,
@@ -279,7 +294,9 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
     router.refresh();
   }
 
-  const issues = validateForSubmit(title, { overview: normaliseOverviewLines(overviewText), details }, imageCount, hasVariants, variants, mainPrice, mainStock);
+  const issues = validateForSubmit(title, { overview: normaliseOverviewLines(overviewText), details }, imageCount, hasVariants, variants, mainPrice, mainStock, !!markets);
+  const quoteError = markets && pricingIssue(pricing, countries, marketRows, true, zh);
+  if (quoteError) issues.unshift(quoteError);
   const compareIssue = validateCompareAtPrice(hasVariants, mainPrice, mainCompareAtPrice, variants);
   const furnitureError = furnitureIssue(details, zh);
   if (furnitureError) issues.push(furnitureError);
@@ -289,7 +306,10 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   if (hasVariants && options.some(option => option.values.length && !option.name.trim())) issues.push(zh ? "请填写规格名称" : "Enter an option name.");
   const cover = productImages[0];
   const prices = (hasVariants ? variants.map(row => Number(row.price)) : [Number(mainPrice)]).filter(p => p > 0);
-  const range = prices.length ? [...new Set([Math.min(...prices), Math.max(...prices)])].map(p => "$" + p.toFixed(2)).join(" – ") : "—";
+  const firstMarket = Object.values(pricing)[0];
+  const previewPrices = firstMarket && Object.values(firstMarket.items).filter(item => item.price && item.shipping)
+    .map(item => Number(total(item.price, item.shipping)));
+  const range = markets ? (previewPrices?.length ? firstMarket.currency + " " + Math.min(...previewPrices).toFixed(2) : "—") : prices.length ? [...new Set([Math.min(...prices), Math.max(...prices)])].map(p => "$" + p.toFixed(2)).join(" – ") : "—";
   const basePrice = Number(product?.price ?? 0);
   const baseStock = Number(product?.stock ?? 0);
 
@@ -387,7 +407,8 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
           enabled={hasVariants}
           options={options}
           variants={variants}
-          basePrice={Number(mainPrice || basePrice || 0)}
+          hidePrices={!!markets}
+          basePrice={markets ? 0 : Number(mainPrice || basePrice || 0)}
           baseSku={sku}
           baseStock={Number(mainStock || baseStock || 0)}
           readOnly={readOnly}
@@ -398,9 +419,19 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
       </Section>
 
       <Section title={t("product.pricingInventory")}>
+        {markets ? <MarketPricing settings={markets} prices={pricing} rows={marketRows} readOnly={readOnly}
+          update={next => setQuotes(previous => {
+            const copy = { ...previous };
+            for (const code of countries) {
+              if (!next[code]) delete copy[code];
+              else copy[code] = { ...next[code], items: { ...copy[code]?.items, ...next[code].items } };
+            }
+            return copy;
+          })} /> : <>
         {hasVariants && <p className="md:col-span-2 rounded-md bg-amber-50 p-3 text-sm font-medium text-amber-800">{t("product.variantPriceNotice")}</p>}
         <MoneyField name="price" label={t("product.price")} requiredMark={!hasVariants} value={mainPrice} placeholder={hasVariants ? t("product.variantPrices") : undefined} onChange={(event) => setMainPrice(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
         <MoneyField name="compare_at_price" label={t("product.compareAtPrice")} help={<CompareAtPriceHelp />} value={mainCompareAtPrice} placeholder={hasVariants ? t("product.variantOriginal") : undefined} onChange={(event) => setMainCompareAtPrice(event.target.value)} disabled={readOnly || hasVariants} />
+        </>}
         <Field name="sku" label={t("product.sku")} value={sku} onChange={event => setSku(event.target.value)} disabled={readOnly} />
         <Field name="stock" label={t("product.stock")} requiredMark={!hasVariants} type="number" value={mainStock} placeholder={hasVariants ? t("product.variantStock") : undefined} onChange={(event) => setMainStock(event.target.value)} required={!hasVariants} disabled={readOnly || hasVariants} />
       </Section>
@@ -459,14 +490,14 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   );
 }
 
-function validateForSubmit(title: string, descriptionData: DescriptionData, imageCount: number, hasVariants: boolean, variants: VariantRow[], mainPrice: string, mainStock: string) {
+function validateForSubmit(title: string, descriptionData: DescriptionData, imageCount: number, hasVariants: boolean, variants: VariantRow[], mainPrice: string, mainStock: string, managed: boolean) {
   const issues: string[] = [];
   if (title.trim().length < 3) issues.push("Please complete Title before submitting.");
   if (!descriptionData.overview.length) issues.push("Please complete Product Overview before submitting.");
-  if (!hasVariants && Number(mainPrice || 0) <= 0) issues.push("Please complete Price before submitting.");
+  if (!managed && !hasVariants && Number(mainPrice || 0) <= 0) issues.push("Please complete Price before submitting.");
   if (!hasVariants && (!Number.isInteger(Number(mainStock)) || Number(mainStock || -1) < 0)) issues.push("Please complete Stock before submitting.");
   if (hasVariants && !variants.length) issues.push("Please add at least one variant.");
-  if (hasVariants && variants.some((variant) => variant.price === null || variant.price === undefined || Number(variant.price) <= 0)) issues.push("Please complete price for all variants before submitting.");
+  if (!managed && hasVariants && variants.some((variant) => variant.price === null || variant.price === undefined || Number(variant.price) <= 0)) issues.push("Please complete price for all variants before submitting.");
   if (hasVariants && variants.some((variant) => variant.stock === null || variant.stock === undefined || !Number.isInteger(Number(variant.stock)) || Number(variant.stock) < 0)) issues.push("Please complete stock for all variants before submitting.");
   if (imageCount < 1) issues.push("Please add at least one product image.");
   const missing = ["Colour", "Material", "Assembly"].filter((label) => !descriptionData.details.find((row) => row.label === label)?.value.trim());

@@ -1,3 +1,6 @@
+import { availableCountries, enabledMarkets } from "@/lib/market-pricing";
+import { vendorMarkets } from "@/lib/vendor-markets";
+import type { VariantRow } from "@/components/products/VariantEditor";
 import { z } from "zod";
 import { requireVendorApi } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -21,12 +24,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const parsed = requestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success || !z.string().uuid().safeParse(id).success)
     return Response.json({ error: "Invalid product or title." }, { status: 400 });
-  const { title, stock, images, description, category, variants, prices, skus } = parsed.data;
+  const { title, stock, images, description, category, variants, prices: copyPrices, skus } = parsed.data;
   const factory = ctx.vendor.id;
+  const prices = copyPrices && !availableCountries.length;
+  const markets = await vendorMarkets(factory);
   const db = createAdminClient();
   const { data } = await db
     .from("vendor_products")
-    .select(`category,category_id,shopify_category_id,description,description_data,has_variants,options,sku,price,compare_at_price,stock,
+    .select(`*,
       product_variants(option1_name,option1_value,option2_name,option2_value,option3_name,option3_value,sku,price,compare_at_price,stock),
       product_images(vendor_id,url,storage_path,position,alt_text)`)
     .eq("vendor_id", factory)
@@ -65,6 +70,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     title,
     overview: content.overview.join("\n") || (description ? data.description ?? "" : ""),
     details: content.details,
+    ...(markets && copyPrices && data.market_pricing && (!data.has_variants || hasVariants) && {
+      market_pricing: Object.fromEntries(Object.entries(data.market_pricing).filter(([code]) => enabledMarkets(markets).includes(code)))
+    }),
     category: category ? data.category ?? "" : "",
     category_id: category ? data.category_id ?? "" : "",
     shopify_category_id: category ? data.shopify_category_id ?? "" : "",
@@ -74,7 +82,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     stock: stock ? String(data.stock ?? 0) : "0",
     has_variants: hasVariants,
     options: hasVariants ? data.options : [],
-    product_variants: hasVariants ? data.product_variants.map(row => ({
+    product_variants: hasVariants ? data.product_variants.map((row: VariantRow) => ({
       ...row, sku: skus ? row.sku : "", stock: stock ? row.stock : 0,
       price: prices ? row.price : null, compare_at_price: prices ? row.compare_at_price : null
     })) : [],

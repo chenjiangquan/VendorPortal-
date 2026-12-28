@@ -1,8 +1,11 @@
+import { marketError } from "@/lib/vendor-markets";
+import { availableCountries, pricingSchema } from "@/lib/market-pricing";
 import { z } from "zod";
 import { requireVendorApi } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const snapshot = z.object({
+  market_pricing: pricingSchema.optional(),
   title: z.string(), overview: z.string(), sku: z.string(), price: z.string(),
   compare_at_price: z.string(), stock: z.string(), has_variants: z.boolean(),
   category: z.string(), category_id: z.string(), shopify_category_id: z.string(),
@@ -23,6 +26,10 @@ export async function POST(request: Request) {
   if (!parsed.success) return new Response(null, { status: 400 });
   const { revision, snapshot: data } = parsed.data;
   const vendor = ctx.vendor.id;
+  if (data) {
+    const issue = await marketError(vendor, data, !!availableCountries.length);
+    if (issue) return Response.json({ error: issue }, { status: 400 });
+  }
   if (data?.product_images.some(img => img.storage_path
     ? !img.storage_path.startsWith(vendor + "/pending/") || img.storage_path.includes("..")
     : !img.url.startsWith("https://") || new URL(img.url).hostname.endsWith(".supabase.co")))

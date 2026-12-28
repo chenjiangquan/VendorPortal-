@@ -1,3 +1,4 @@
+import { priceKey, total, type Pricing } from "@/lib/market-pricing";
 import Image from "next/image";
 import { AdminProductReviewPanel } from "@/components/admin/AdminProductReviewPanel";
 import { DashboardShell } from "@/components/layout/DashboardShell";
@@ -24,6 +25,7 @@ export default async function AdminProductDetailPage({ params }: { params: Promi
     .maybeSingle();
   const shopifyWarnings = Array.isArray((latestShopifyLog?.metadata as any)?.warnings) ? (latestShopifyLog?.metadata as any).warnings : [];
   const adminUrl = shopifyAdminProductUrl(product?.shopify_product_gid);
+  const pricing: Pricing | undefined = product?.market_pricing;
   const descriptionData = normaliseDescriptionData(product?.description_data);
 
   return (
@@ -60,8 +62,16 @@ export default async function AdminProductDetailPage({ params }: { params: Promi
             <table className="w-full text-left text-sm">
               <thead className="bg-panel text-xs uppercase text-slate-500"><tr><th className="px-3 py-3">Variant</th><th className="px-3 py-3">SKU</th><th className="px-3 py-3">Price</th><th className="px-3 py-3">Stock</th></tr></thead>
               <tbody className="divide-y divide-line">
-                {(product?.product_variants?.length ? product.product_variants : [{ id: "default", option1_value: "Default", sku: product?.sku, price: product?.price, stock: product?.stock }]).map((variant: any) => (
-                  <tr key={variant.id}><td className="px-3 py-3">{[variant.option1_value, variant.option2_value, variant.option3_value].filter(Boolean).join(" / ") || "Default"}</td><td className="px-3 py-3">{variant.sku}</td><td className="px-3 py-3">{formatCurrency(variant.price ?? product?.price)}</td><td className="px-3 py-3">{variant.stock ?? product?.stock}</td></tr>
+                {(product?.product_variants?.length ? product.product_variants : [{ id: "default", sku: product?.sku, price: product?.price, stock: product?.stock }]).map((variant: any) => (
+                  <tr key={variant.id}><td className="px-3 py-3">{[variant.option1_value, variant.option2_value, variant.option3_value].filter(Boolean).join(" / ") || "Default"}</td><td className="px-3 py-3">{variant.sku}</td><td className="px-3 py-3">{pricing ? Object.entries(pricing).map(([code, market]) => {
+                    const item = market.items[priceKey(variant)];
+                    if (!item?.price || !item.shipping) return null;
+                    return <div key={code} className="py-1">
+                      <strong>{code} · {market.currency} {total(item.price, item.shipping)}</strong>
+                      <p className="text-xs text-slate-600">{item.price} + {item.shipping} delivery</p>
+                      {item.compare && <p className="text-xs">Compare at: {total(item.compare, item.shipping)}</p>}
+                    </div>;
+                  }) : formatCurrency(variant.price ?? product?.price)}</td><td className="px-3 py-3">{variant.stock ?? product?.stock}</td></tr>
                 ))}
               </tbody>
             </table>

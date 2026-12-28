@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { availableCountries, enabledMarkets, currencies, workbookPricing, total, type Settings } from "@/lib/market-pricing";
+import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import type JSZip from "jszip";
 import { toast } from "sonner";
@@ -57,9 +58,32 @@ async function image(entry: JSZip.JSZipObject, compress: boolean) {
   return { blob, ext };
 }
 
-export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (value: boolean) => void }) {
+export function ImportProducts({ vendor, onBusy, previewOnly = false }: {
+  vendor: string; onBusy?: (value: boolean) => void; previewOnly?: boolean;
+}) {
   const { language, t } = useI18n();
   const tr = (a: string, b: string) => (language === "zh" ? b : a);
+  const [selected, select] = useState<string[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(previewOnly ? {
+    US: { enabled: true, shipping: "50" }, CA: { enabled: true, shipping: "80" },
+    GB: { enabled: true, shipping: "0" },
+  } : null);
+  const managed = previewOnly || !!availableCountries.length;
+  const countries = settings ? (previewOnly ? Object.keys(settings) : enabledMarkets(settings)) : [];
+  const names = new Intl.DisplayNames(language, { type: "region" });
+  useEffect(() => {
+    if (managed && !previewOnly) fetch("/api/vendor/markets").then(async res => {
+      if (!res.ok) throw Error();
+      setSettings(await res.json());
+    }).catch(() => { setSettings({}); toast.error("Markets unavailable"); });
+  }, [managed, previewOnly]);
+  function importPayload(product: Group["product"]) {
+    if (!managed) return product;
+    const rows = product.has_variants ? product.variants : [product];
+    return { ...product, price: null, compare_at_price: null,
+      variants: product.variants.map(v => ({ ...v, price: null, compare_at_price: null })),
+      market_pricing: workbookPricing(selected, settings!, rows) };
+  }
   const [groups, setGroups] = useState<Group[]>([]),
     [zip, setZip] = useState<JSZip>(),
     [busy, setWorking] = useState(false);
@@ -104,6 +128,7 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
     }
   }
   async function save(submit: boolean) {
+    if (previewOnly) return;
     setBusy(true);
     const storage = createClient().storage.from("product-images");
     try {
@@ -125,7 +150,7 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
           saving = true;
           const res = await fetch("/api/vendor/import", {
             method: "POST",
-            body: JSON.stringify({ ...g.product, pending_images: images }),
+            body: JSON.stringify({ ...importPayload(g.product), pending_images: images }),
           });
           if (!res.ok) {
             if (res.status === 409 || res.status === 400) saving = false;
@@ -156,6 +181,65 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
   }
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-5 text-sm">
+      {previewOnly && <p className="rounded-md bg-amber-50 p-3 text-amber-900">
+        {tr("Preview only. Sample markets and fees. Files stay in this browser; nothing is saved or published.",
+          "仅供预览：以下为示例市场和运费，文件仅在浏览器中读取，不保存或发布商品。")}
+      </p>}
+      {managed && <fieldset className="space-y-3">
+        <legend className="font-semibold">{tr("1. Choose sales countries", "1. 勾选销售国家")}</legend>
+        <p className="text-slate-600">{tr("Select one or more countries using the same currency. Delivery is added per item.",
+          "可多选相同币种的国家。每件商品将分别加上各国运费。")}</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {countries.map(code => {
+            const shipping = settings![code].shipping;
+            const checked = selected.includes(code);
+            const otherCurrency = selected.length > 0 && currencies[selected[0]] !== currencies[code];
+            return <label key={code} className={`flex items-start gap-3 rounded-lg border p-3 ${checked ? "border-emerald-800 bg-emerald-50" : "border-line"}`}>
+              <input type="checkbox" className="mt-1 size-4 accent-emerald-900" checked={checked}
+                disabled={!shipping || otherCurrency} onChange={() => {
+                  select(checked ? selected.filter(c => c !== code) : [...selected, code]);
+                  setGroups([]);
+                  setZip(undefined);
+                }} />
+              <span className="font-medium">{names.of(code)} · {currencies[code]}
+                <span className="block text-xs font-normal text-slate-600">
+                  {!shipping ? tr("Set delivery first", "请先设置运费") : otherCurrency ? tr("Different currency", "币种不同") :
+                    tr("Delivery per item: ", "单件运费：") + shipping}
+                </span>
+              </span>
+            </label>;
+          })}
+        </div>
+        {!settings ? tr("Loading…", "加载中…") : !previewOnly &&
+          <a className="text-emerald-900 underline" href="/vendor/markets">{tr("Manage countries and delivery", "管理销售国家和运费")}</a>}
+      </fieldset>}
+      {managed && (
+        <details className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-4 leading-relaxed">
+          <summary className="cursor-pointer font-semibold text-emerald-900">
+            {tr("Sales country and pricing guide", "销售国家与价格填写教程")}
+          </summary>
+          <ol className="mt-3 list-decimal space-y-2 pl-5">
+            <li>{tr(
+              "In Sales markets, enable the country and save a delivery fee per item. Enter 0 for free delivery.",
+              "在「销售市场」开启国家，填写默认单件运费并保存。包邮填 0。",
+            )}</li>
+            <li>{tr(
+              "Choose countries above, not in Excel. All selected countries share the item price. For different prices or currencies, save a draft and edit its quotes instead of importing twice.",
+              "在上方勾选国家，不用在 Excel 新增国家列。整份表共用商品售价。不同售价或币种请先保存草稿，再编辑分国报价，不要重复导入。",
+            )}</li>
+            <li>{tr(
+              "Use the currency shown above. For each variant, enter numbers only: Price excludes delivery. Compare at is optional and must exceed Price if entered.",
+              "按所选币种为每个规格填写纯数字。Price 填不含运费的商品售价；Compare at 为选填的折扣前商品价，填写时须高于 Price。",
+            )}</li>
+          </ol>
+          <p className="mt-3 font-medium">{tr(
+            "Example: US · USD, delivery 50. Enter 500 in Price, not 550. The delivered price is USD 550.",
+            "示例：选择美国（US · USD），单件运费为 50。Price 填 500，系统自动算出含运费售价 550 美元，不要填 550。",
+          )}</p>
+        </details>
+      )}
+      {(!managed || selected.length > 0) && <>
+      {managed && <h3 className="font-semibold">{tr("2. Upload products", "2. 上传商品")} · {currencies[selected[0]]}</h3>}
       <button className={btn} onClick={() => download("DSH-products", [headers], productExample)}>
         <Download size={16} />
         {tr("Excel template", "下载 Excel 模板")}
@@ -321,12 +405,12 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
                 {tr("Error report", "下载错误报告")}
               </button>
             )}
-            <button className={btn} disabled={!ready.length} onClick={() => save(false)}>
+            <button className={btn} disabled={previewOnly || !ready.length} onClick={() => save(false)}>
               {tr("Save drafts", "保存草稿")}
             </button>
             <button
               className="rounded-md bg-[#103f27] px-4 py-2 text-white disabled:opacity-50"
-              disabled={!ready.length}
+              disabled={previewOnly || !ready.length}
               onClick={() => save(true)}
             >
               {tr("Submit for review", "提交审核")}
@@ -349,7 +433,16 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
                 {groups.map((g) => (
                   <tr className="border-t border-line" key={g.group}>
                     <td className="p-3">{g.group}</td>
-                    <td className="p-3">{g.product.title}</td>
+                    <td className="p-3">{g.product.title}
+                      {managed && !g.errors.length && selected.map(code => {
+                        const rows = g.product.has_variants ? g.product.variants : [g.product];
+                        const values = rows.map(row => Number(row.price));
+                        const delivered = (n: number) => total(String(n), settings![code].shipping);
+                        const min = Math.min(...values), max = Math.max(...values);
+                        return <div key={code} className="text-xs text-emerald-900">
+                          {code} · {tr("Delivered", "含运费")} {currencies[code]} {delivered(min)}{max > min && " – " + delivered(max)}
+                        </div>;
+                      })}</td>
                     <td className="p-3">{g.count}</td>
                     <td className="p-3">{g.paths.length + g.urls.length}</td>
                     <td className="p-3">
@@ -363,6 +456,7 @@ export function ImportProducts({ vendor, onBusy }: { vendor: string; onBusy?: (v
           </div>
         </>
       )}
+    </>}
     </fieldset>
   );
 }

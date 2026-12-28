@@ -1,3 +1,4 @@
+import { marketError } from "@/lib/vendor-markets";
 import { NextResponse } from "next/server";
 import { requireVendorApi } from "@/lib/permissions";
 import { inferProductType } from "@/lib/product-type";
@@ -68,6 +69,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const parsed = productDraftPartialSchema.safeParse(body);
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Product data is invalid." }, { status: 400 });
+    const issue = await marketError(ctx.vendor.id, parsed.data, existing.market_pricing != null);
+    if (issue) return NextResponse.json({ error: issue }, { status: 400 });
     const { variants, pending_images, ...productInput } = parsed.data;
     productInput.product_type = productInput.product_type || inferProductType(productInput.title ?? existing.title, productInput.category ?? existing.category);
     const productMutation = await updateVendorProduct(ctx.supabase, productInput, id, ctx.vendor.id);

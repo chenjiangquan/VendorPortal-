@@ -1,3 +1,4 @@
+import { marketError } from "@/lib/vendor-markets";
 import { NextResponse } from "next/server";
 import { requireVendorApi } from "@/lib/permissions";
 import { buildDescriptionHtml, furnitureIssue, normaliseDescriptionData, titleCaseRequiredDescriptionDetails, titleCaseText } from "@/lib/product-description";
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
           continue;
         }
 
-        const validationError = validateProductForSubmit(product);
+        const validationError = await marketError(ctx.vendor.id, product, product.market_pricing != null, true) || validateProductForSubmit(product);
         if (validationError) {
           failedItems.push({ id: product.id, title: product.title, error: validationError });
           continue;
@@ -82,10 +83,10 @@ function validateProductForSubmit(product: any) {
   if (product.has_variants) {
     const variants = product.product_variants ?? [];
     if (!variants.length) return "Please add at least one variant.";
-    if (variants.some((variant: any) => variant.price === null || variant.price === undefined || Number(variant.price) <= 0)) return "Please complete price for all variants before submitting.";
+    if (!product.market_pricing && variants.some((variant: any) => variant.price === null || variant.price === undefined || Number(variant.price) <= 0)) return "Please complete price for all variants before submitting.";
     if (variants.some((variant: any) => variant.stock === null || variant.stock === undefined || Number(variant.stock) < 0)) return "Please complete stock for all variants before submitting.";
   } else {
-    if (!product.price || Number(product.price) <= 0) return "Please complete Price before submitting.";
+    if (!product.market_pricing && (!product.price || Number(product.price) <= 0)) return "Please complete Price before submitting.";
     if (product.stock === null || product.stock === undefined || Number(product.stock) < 0) return "Please complete Stock before submitting.";
   }
 

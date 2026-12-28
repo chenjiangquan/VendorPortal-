@@ -5,6 +5,7 @@ import { DuplicateProduct } from "@/components/products/DuplicateProduct";
 import { VendorProductDeleteButton } from "@/components/products/VendorProductDeleteButton";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TranslatedText } from "@/components/ui/TranslatedText";
+import { vendorMarkets } from "@/lib/vendor-markets";
 import { requireVendor } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { ArrowLeft } from "lucide-react";
@@ -48,7 +49,7 @@ export default async function VendorProductDetailPage({ params, searchParams }: 
         </div>
       </div>
       {canRequestChanges && !isEditRequest && <ProductChangeRequestActions productId={product.id} hasPendingEdit={hasPendingEdit} hasPendingDelete={hasPendingDelete} />}
-      <ProductForm key={product.id} product={product} mode={isEditRequest ? "change-request" : "edit"} readOnly={readOnly} />
+      <ProductForm markets={product.market_pricing ? await vendorMarkets(vendor.id) ?? {} : null} key={product.id} product={product} mode={isEditRequest ? "change-request" : "edit"} readOnly={readOnly} />
     </DashboardShell>
   );
 }

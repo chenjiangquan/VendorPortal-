@@ -196,6 +196,7 @@ export async function createShopifyDraftProduct(productId: string) {
   if (product.shopify_product_gid) {
     return { alreadyExists: true, productGid: product.shopify_product_gid, adminUrl: shopifyAdminProductUrl(product.shopify_product_gid) };
   }
+  if (product.market_pricing != null) throw new Error("Market pricing is in preview. Shopify sync is disabled.");
   if (product.status !== "submitted") throw new Error("Only submitted products can be created in Shopify.");
 
   const vendorName = product.vendors?.shopify_vendor_name || product.vendors?.company_name || "Vendor Portal";
@@ -915,6 +916,7 @@ export async function updateShopifyDraftProduct(productId: string) {
     .single();
 
   if (error || !product) throw new Error("Product not found.");
+  if (product.market_pricing != null) throw new Error("Market pricing is in preview. Shopify sync is disabled.");
   if (!product.shopify_product_gid) return { skipped: true, reason: "No Shopify product is linked." };
 
   const vendorName = product.vendors?.shopify_vendor_name || product.vendors?.company_name || "Vendor Portal";
