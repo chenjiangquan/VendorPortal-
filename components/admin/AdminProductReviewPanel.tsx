@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Sparkles, X, Archive, ExternalLink } from "lucide-react";
+import { Sparkles, X, Archive, ExternalLink, Loader2 } from "lucide-react";
+import { useReviewAction } from "./useReviewAction";
+import { useI18n } from "@/lib/i18n";
 import { toast } from "sonner";
 import { availableCountries } from "@/lib/market-pricing";
 
@@ -19,6 +21,9 @@ type AiOutput = {
 
 export function AdminProductReviewPanel({ product }: { product: any }) {
   const router = useRouter();
+  const { pending, run } = useReviewAction();
+  const { language } = useI18n();
+  const processing = language === "zh" ? "处理中…" : "Processing...";
   const [technicalError, setTechnicalError] = useState<unknown>(null);
   const [shopifyWarnings, setShopifyWarnings] = useState<string[]>(Array.isArray(product.shopifyWarnings) ? product.shopifyWarnings : []);
   const [aiOutput, setAiOutput] = useState<AiOutput | null>(null);
@@ -32,14 +37,14 @@ export function AdminProductReviewPanel({ product }: { product: any }) {
       headers: { "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined
     });
-    const json = await res.json().catch(() => ({}));
+    const json = await res.json();
     if (!res.ok) {
       toast.error(json.error ?? "Action failed.");
       if (json.details) {
         console.error(json.details);
         setTechnicalError(json.details);
       }
-      return null;
+      return false;
     }
     toast.success(json.message ?? "Done.");
     if (json.warning) toast.warning(json.warning);
@@ -47,8 +52,7 @@ export function AdminProductReviewPanel({ product }: { product: any }) {
       setShopifyWarnings(json.warnings);
       toast.warning("Shopify Draft created with warnings. Please review the Shopify product.");
     }
-    router.refresh();
-    return json;
+    return true;
   }
 
   async function optimiseWithAi() {
@@ -96,9 +100,19 @@ export function AdminProductReviewPanel({ product }: { product: any }) {
       <div className="mt-4 space-y-2">
         {product.market_pricing && !availableCountries.length && <p className="text-sm text-amber-800">Market pricing preview. Shopify sync is off.</p>}
         {(!product.market_pricing || availableCountries.length > 0) && product.status !== "shopify_draft" && (
-          <button onClick={() => post(`/api/admin/products/${product.id}/create-shopify-draft`)} disabled={product.status !== "submitted" || Boolean(product.shopify_product_gid && !product.market_pricing)} className="flex w-full items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50"><Archive className="h-4 w-4" />{product.shopify_product_gid && product.market_pricing ? "Retry catalog sync" : "Create Shopify Draft"}</button>
+          <button onClick={() => run("approve", () => post(`/api/admin/products/${product.id}/create-shopify-draft`), () => router.refresh())}
+            disabled={!!pending || product.status !== "submitted" || Boolean(product.shopify_product_gid && !product.market_pricing)}
+            aria-busy={pending === "approve"}
+            className="flex w-full items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
+            {pending === "approve" ? <><Loader2 className="size-4 animate-spin" />{processing}</> :
+              <><Archive className="size-4" />{product.shopify_product_gid && product.market_pricing ? "Retry catalog sync" : "Create Shopify Draft"}</>}
+          </button>
         )}
-        <button onClick={() => post(`/api/admin/products/${product.id}/reject`, { rejection_reason: "" })} disabled={product.status !== "submitted"} className="flex w-full items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50"><X className="h-4 w-4" />Reject</button>
+        <button onClick={() => run("reject", () => post(`/api/admin/products/${product.id}/reject`, { rejection_reason: "" }), () => router.refresh())}
+          disabled={!!pending || product.status !== "submitted"} aria-busy={pending === "reject"}
+          className="flex w-full items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
+          {pending === "reject" ? <><Loader2 className="size-4 animate-spin" />{processing}</> : <><X className="size-4" />Reject</>}
+        </button>
         <button onClick={optimiseWithAi} disabled={aiLoading || applyingAi} className="flex w-full items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold shadow-sm disabled:opacity-50"><Sparkles className="h-4 w-4" />{aiLoading ? "Optimising..." : "AI Optimise"}</button>
         {product.shopifyAdminUrl && (
           <a href={product.shopifyAdminUrl} className="flex w-full items-center gap-2 rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold shadow-sm">
