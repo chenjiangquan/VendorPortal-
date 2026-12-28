@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
-import { configurableCountries, currencies, enabledMarkets, priceKey, total, type Pricing, type Settings, type OptionValues } from "@/lib/market-pricing";
+import { availableCountries, configurableCountries, currencies, enabledMarkets, priceKey, total, type Pricing, type Settings, type OptionValues } from "@/lib/market-pricing";
 
 const field = "mt-1 w-full min-w-0 rounded-md border border-line bg-white px-3 py-2 text-sm text-ink disabled:bg-panel";
 function Toggle({ label, checked, disabled, change }: { label: string; checked: boolean; disabled?: boolean; change: (v:boolean)=>void }) {
@@ -32,6 +32,11 @@ export function MarketSettings({ initial }: { initial: Settings }) {
   const names = new Intl.DisplayNames(language, { type: "region" });
   const router = useRouter();
   const [settings, set] = useState(initial);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const countries = configurableCountries.filter(code =>
+    [code, names.of(code), currencies[code]].some(text => text?.toLowerCase().includes(query))
+  );
   const [busy, saving] = useState(false);
   async function save() {
     if (Object.values(settings).some(row => row.enabled && !row.shipping)) {
@@ -52,9 +57,15 @@ export function MarketSettings({ initial }: { initial: Settings }) {
       <h2 className="font-semibold">{zh ? "新商品销售国家" : "Countries for new products"} ({configurableCountries.filter(code => settings[code]?.enabled).length})</h2>
       <button disabled={busy} onClick={save} className="rounded-md bg-[#103f27] px-4 py-2 text-sm text-white disabled:opacity-60">{zh ? "保存设置" : "Save changes"}</button>
     </div>
-    <p className="mb-3 text-sm text-amber-800">{zh ? "试用模式：仅保存至商家后台，未同步到 Shopify。" : "Preview: saved in the portal only. Shopify sync is off."}</p>
+    <p className="mb-3 text-sm text-amber-800">{availableCountries.length
+      ? (zh ? "关闭国家将停售该国的分国定价商品。默认运费仅用于新报价。" : "Turning off a country stops sales of market-priced products there. Default delivery applies to new quotes only.")
+      : (zh ? "试用模式：仅保存至商家后台，未同步到 Shopify。" : "Preview: saved in the portal only. Shopify sync is off.")}</p>
+    <input type="search" className={field + " mb-3"} value={search} onChange={e=>setSearch(e.target.value)}
+      aria-label={zh ? "搜索国家或币种" : "Search country or currency"}
+      placeholder={zh ? "搜索国家或币种" : "Search country or currency"} />
     <div className="divide-y divide-line rounded-lg border border-line bg-white">
-      {configurableCountries.map(code => {
+      {!countries.length && <p className="p-4 text-sm">{zh ? "未找到国家" : "No countries found"}</p>}
+      {countries.map(code => {
         const currency = currencies[code];
         const row = settings[code] ?? { enabled:false, shipping:"" };
         const name = names.of(code) ?? code;
@@ -62,6 +73,8 @@ export function MarketSettings({ initial }: { initial: Settings }) {
           <Toggle label={name} checked={row.enabled} disabled={busy}
             change={enabled=>set({...settings,[code]:{...row,enabled}})} />
           <span className="flex-1 text-sm font-semibold">{name} · {currency}</span>
+          {!!availableCountries.length && !availableCountries.includes(code) &&
+            <span className="text-xs text-amber-800">{zh ? "仅预设" : "Preview only"}</span>}
           {row.enabled && <Amount label={zh ? "默认单件运费" : "Default delivery per item"} value={row.shipping} yen={code==="JP"} disabled={busy}
               change={shipping=>set({...settings,[code]:{...row,shipping}})} />}
         </div>;

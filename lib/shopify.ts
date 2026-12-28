@@ -1,4 +1,8 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { syncDraftMarkets } from "./market-sync";
+import { includedCollection, includedTag, requireActiveCatalogs } from "./shopify-catalogs";
+import { marketError } from "./vendor-markets";
+import { availableCountries } from "./market-pricing";
 import { buildDescriptionHtml } from "@/lib/product-description";
 import type { ShopifyTokenSetting } from "@/lib/shopify-oauth";
 import { numericIdFromGid, shopifyAdminProductUrl } from "@/lib/utils";
@@ -193,10 +197,21 @@ export async function createShopifyDraftProduct(productId: string) {
     .single();
 
   if (error || !product) throw new Error("Product not found.");
+  const managed = product.market_pricing != null;
+  if (managed) {
+    if (!availableCountries.length) throw Error("Country sync is disabled.");
+    await requireActiveCatalogs(shopifyGraphQL);
+    const issue = await marketError(product.vendor_id, product, true, true);
+    if (issue) throw Error(issue);
+    if (product.shopify_product_gid && product.status === "submitted") {
+      await syncDraftMarkets(shopifyGraphQL, product);
+      await supabase.from("vendor_products").update({status:"shopify_draft"}).eq("id",product.id).throwOnError();
+      return {success:true, alreadyExists:false, productGid:product.shopify_product_gid, adminUrl:shopifyAdminProductUrl(product.shopify_product_gid)};
+    }
+  }
   if (product.shopify_product_gid) {
     return { alreadyExists: true, productGid: product.shopify_product_gid, adminUrl: shopifyAdminProductUrl(product.shopify_product_gid) };
   }
-  if (product.market_pricing != null) throw new Error("Market pricing is in preview. Shopify sync is disabled.");
   if (product.status !== "submitted") throw new Error("Only submitted products can be created in Shopify.");
 
   const vendorName = product.vendors?.shopify_vendor_name || product.vendors?.company_name || "Vendor Portal";
@@ -207,7 +222,8 @@ export async function createShopifyDraftProduct(productId: string) {
       `vendor:${vendorName}`,
       product.category,
       product.product_type,
-      ...(product.tags ?? [])
+      ...(product.tags ?? []).filter((tag:string) => tag.trim().toLowerCase() !== includedTag),
+      ...(managed ? [includedTag] : [])
     ].filter(Boolean))
   );
 
@@ -222,7 +238,8 @@ export async function createShopifyDraftProduct(productId: string) {
 
   const structuredDescriptionHtml = buildDescriptionHtml(product.description_data);
   const hasLocalVariants = Boolean(product.has_variants && product.product_variants?.length);
-  if (hasLocalVariants) validateLocalVariants(product);
+  if (hasLocalVariants && !managed) validateLocalVariants(product);
+  if (managed && product.product_variants.length > 100) throw Error("Market sync supports up to 100 variants.");
   const warnings: string[] = [];
   const media = (product.product_images ?? [])
     .filter((image: Record<string, unknown>) => typeof image.url === "string" && image.url.startsWith("https://"))
@@ -258,6 +275,7 @@ export async function createShopifyDraftProduct(productId: string) {
     category: categoryResult.categoryId || undefined,
     tags,
     status: "DRAFT",
+    ...(managed && {collectionsToJoin:[includedCollection]}),
     seo: {
       title: product.seo_title || product.title,
       description: product.seo_description || undefined
@@ -321,10 +339,11 @@ export async function createShopifyDraftProduct(productId: string) {
       });
   warnings.push(...inventoryResult.warnings);
 
+  // Retain the draft ID if a price list write fails, so a retry uses the same product.
   await supabase
     .from("vendor_products")
     .update({
-      status: "shopify_draft",
+      status: managed ? "submitted" : "shopify_draft",
       shopify_status: "DRAFT",
       shopify_product_gid: shopifyProduct.id,
       shopify_product_id: shopifyProduct.legacyResourceId ?? numericIdFromGid(shopifyProduct.id),
@@ -333,7 +352,11 @@ export async function createShopifyDraftProduct(productId: string) {
       shopify_inventory_item_gid: inventoryResult.defaultInventoryItemId ?? null,
       shopify_created_at: new Date().toISOString()
     })
-    .eq("id", product.id);
+    .eq("id", product.id).throwOnError();
+  if (managed) {
+    await syncDraftMarkets(shopifyGraphQL, {...product,shopify_product_gid:shopifyProduct.id});
+    await supabase.from("vendor_products").update({status:"shopify_draft"}).eq("id",product.id).throwOnError();
+  }
 
   await supabase.from("activity_logs").insert({
     vendor_id: product.vendor_id,
@@ -451,7 +474,7 @@ async function updateDefaultVariant(variantId: string, productId: string, produc
       variants: [
         cleanObject({
           id: variantId,
-          price: money(product.price),
+          price: product.market_pricing ? undefined : money(product.price),
           compareAtPrice: product.compare_at_price ? money(product.compare_at_price) : undefined,
           barcode: product.barcode || undefined,
           inventoryItem: product.sku ? { sku: product.sku } : undefined
@@ -609,7 +632,7 @@ function shopifyVariantInput(variant: Record<string, any>, product: Record<strin
   const sku = variant.sku || generatedSku(product, variant);
   return cleanObject({
     optionValues: variantOptionValues(variant),
-    price: money(variant.price),
+    price: product.market_pricing ? undefined : money(variant.price),
     compareAtPrice: variant.compare_at_price ? money(variant.compare_at_price) : undefined,
     barcode: variant.barcode || undefined,
     inventoryItem: sku ? { sku } : undefined

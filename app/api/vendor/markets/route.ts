@@ -1,7 +1,9 @@
 import { marketSettings } from "@/lib/vendor-markets";
 import { requireVendorApi } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { configurableCountries, settingsSchema } from "@/lib/market-pricing";
+import { availableCountries, configurableCountries, settingsSchema } from "@/lib/market-pricing";
+import { updateMarketAccess } from "@/lib/market-sync";
+import { shopifyGraphQL } from "@/lib/shopify";
 
 export async function GET() {
   const ctx = await requireVendorApi();
@@ -16,6 +18,13 @@ export async function PUT(request: Request) {
   if (!parsed.success || Object.entries(parsed.data).some(([code, row]) =>
     !configurableCountries.includes(code) || (row.enabled && !row.shipping) || (code === "JP" && row.shipping.includes(".")))) {
     return Response.json({ error: "Invalid sales markets" }, { status: 400 });
+  }
+  if (availableCountries.length) {
+    try {
+      await updateMarketAccess(shopifyGraphQL, ctx.vendor.id, parsed.data);
+    } catch {
+      return Response.json({ error: "Catalog changes not confirmed. Retry to reconcile." }, { status: 502 });
+    }
   }
   const { error } = await createAdminClient().from("vendor_markets").upsert({ vendor_id: ctx.vendor.id, settings: parsed.data });
   return new Response(null, { status: error ? 500 : 204 });

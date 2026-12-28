@@ -1,14 +1,15 @@
 import { z } from "zod";
 
-export const currencies: Record<string, string> = {
-  US: "USD", CA: "USD", MX: "MXN", GB: "GBP", IE: "EUR", DE: "EUR", FR: "EUR",
-  IT: "EUR", ES: "EUR", NL: "EUR", BE: "EUR", AT: "EUR", SE: "SEK", DK: "DKK",
-  PL: "PLN", CH: "CHF", AU: "AUD", NZ: "NZD", JP: "JPY", SG: "SGD", AE: "AED", SA: "SAR"
-};
-export const availableCountries = (process.env.NEXT_PUBLIC_VENDOR_MARKETS ?? "").split(",")
+import markets from "./market-catalogs.json" with { type: "json" };
+
+export const currencies: Record<string, string> = Object.fromEntries(
+  Object.entries(markets).map(([code, market]) => [code, market.currency])
+);
+export const configurableCountries = Object.keys(currencies);
+// A deployment can restrict the rollout or set an empty list to pause sync.
+const rollout = process.env.NEXT_PUBLIC_VENDOR_MARKETS;
+export const availableCountries = rollout === undefined ? configurableCountries : rollout.split(",")
   .map(code => code.trim().toUpperCase()).filter(code => Object.hasOwn(currencies, code));
-// Collect settings before enabling the new pricing flow for product uploads.
-export const configurableCountries = availableCountries.length ? availableCountries : ["US", "CA"];
 
 const country = z.string().regex(/^[A-Z]{2}$/).refine(code => Object.hasOwn(currencies, code));
 const amount = z.string().regex(/^(?:\d{1,8}(?:\.\d{0,2})?)?$/);
