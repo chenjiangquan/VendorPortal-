@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CheckCheck } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -15,16 +16,25 @@ function Toggle({ label, checked, disabled, change }: { label: string; checked: 
   </button>;
 }
 
-function Amount({ label, value, disabled, change, yen }: {
-  label: string; value: string; disabled?: boolean; change: (value:string)=>void; yen: boolean;
+function Amount({ label, value, disabled, change, yen, currency }: {
+  label: string; value: string; disabled?: boolean; change: (value:string)=>void; yen: boolean; currency?: string;
 }) {
   return <label className="min-w-0 text-xs font-medium text-slate-600">{label}
-    <input inputMode="decimal" disabled={disabled} className={field} value={value} onChange={e => {
-      const v = e.target.value.replace(",", ".");
-      if ((yen ? /^\d{0,8}$/ : /^(?:\d{1,8}(?:\.\d{0,2})?)?$/).test(v)) change(v);
-    }} />
+    <span className="relative block">
+      <input inputMode="decimal" disabled={disabled} className={currency ? field + " pr-14" : field} value={value} onChange={e => {
+        const v = e.target.value.replace(",", ".");
+        if ((yen ? /^\d{0,8}$/ : /^(?:\d{1,8}(?:\.\d{0,2})?)?$/).test(v)) change(v);
+      }} />
+      {currency && <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center pt-1 font-semibold text-slate-500">{currency}</span>}
+    </span>
   </label>;
 }
+
+const priority = ["US", "CA", "GB", "AU", "DE", "FR", "IT", "ES", "NL", "AE"];
+const orderedCountries = [
+  ...priority.filter(code => configurableCountries.includes(code)),
+  ...configurableCountries.filter(code => !priority.includes(code))
+];
 
 export function MarketSettings({ initial }: { initial: Settings }) {
   const { language } = useI18n();
@@ -34,10 +44,18 @@ export function MarketSettings({ initial }: { initial: Settings }) {
   const [settings, set] = useState(initial);
   const [search, setSearch] = useState("");
   const query = search.trim().toLowerCase();
-  const countries = configurableCountries.filter(code =>
+  const enabledCount = orderedCountries.filter(code => settings[code]?.enabled).length;
+  const countries = orderedCountries.filter(code =>
     [code, names.of(code), currencies[code]].some(text => text?.toLowerCase().includes(query))
   );
   const [busy, saving] = useState(false);
+  function enableAll() {
+    set(Object.fromEntries(orderedCountries.map(code => [
+      code, { enabled: true, shipping: settings[code]?.shipping ?? "" }
+    ])));
+    setSearch("");
+  }
+
   async function save() {
     if (Object.values(settings).some(row => row.enabled && !row.shipping)) {
       toast.error(zh ? "请填写单件运费，包邮填 0。" : "Enter delivery per item. Use 0 for free delivery.");
@@ -53,9 +71,16 @@ export function MarketSettings({ initial }: { initial: Settings }) {
     finally { saving(false); }
   }
   return <div className="max-w-4xl">
-    <div className="mb-4 flex items-center justify-between gap-3">
-      <h2 className="font-semibold">{zh ? "新商品销售国家" : "Countries for new products"} ({configurableCountries.filter(code => settings[code]?.enabled).length})</h2>
-      <button disabled={busy} onClick={save} className="rounded-md bg-[#103f27] px-4 py-2 text-sm text-white disabled:opacity-60">{zh ? "保存设置" : "Save changes"}</button>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <h2 className="font-semibold">{zh ? "新商品销售国家" : "Countries for new products"} ({enabledCount}/{orderedCountries.length})</h2>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy || enabledCount === orderedCountries.length} onClick={enableAll}
+          className="flex items-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-medium text-[#103f27] disabled:opacity-50">
+          <CheckCheck className="size-4" aria-hidden="true" />
+          {zh ? "全部开启" : "Enable all"}{query && ` (${orderedCountries.length})`}
+        </button>
+        <button type="button" disabled={busy} onClick={save} className="rounded-md bg-[#103f27] px-4 py-2 text-sm text-white disabled:opacity-60">{zh ? "保存设置" : "Save changes"}</button>
+      </div>
     </div>
     <p className="mb-3 text-sm text-amber-800">{availableCountries.length
       ? (zh ? "关闭国家将停售该国的分国定价商品。默认运费仅用于新报价。" : "Turning off a country stops sales of market-priced products there. Default delivery applies to new quotes only.")
@@ -75,7 +100,7 @@ export function MarketSettings({ initial }: { initial: Settings }) {
           <span className="flex-1 text-sm font-semibold">{name} · {currency}</span>
           {!!availableCountries.length && !availableCountries.includes(code) &&
             <span className="text-xs text-amber-800">{zh ? "仅预设" : "Preview only"}</span>}
-          {row.enabled && <Amount label={zh ? "默认单件运费" : "Default delivery per item"} value={row.shipping} yen={code==="JP"} disabled={busy}
+          {row.enabled && <Amount label={zh ? "默认单件运费" : "Default delivery per item"} currency={currency} value={row.shipping} yen={code==="JP"} disabled={busy}
               change={shipping=>set({...settings,[code]:{...row,shipping}})} />}
         </div>;
       })}

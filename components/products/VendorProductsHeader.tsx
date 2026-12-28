@@ -98,7 +98,7 @@ export function VendorProductsHeader({
         </dialog>
         <Link
           href="/vendor/products/new"
-          className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm"
+          className="inline-flex items-center justify-center rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm"
         >
           {t("product.addProduct")}
         </Link>
