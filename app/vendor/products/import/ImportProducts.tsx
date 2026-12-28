@@ -58,18 +58,16 @@ async function image(entry: JSZip.JSZipObject, compress: boolean) {
   return { blob, ext };
 }
 
-export function ImportProducts({ vendor, onBusy, previewOnly = false }: {
-  vendor: string; onBusy?: (value: boolean) => void; previewOnly?: boolean;
+export function ImportProducts({ vendor, onBusy, previewSettings }: {
+  vendor: string; onBusy?: (value: boolean) => void; previewSettings?: Settings;
 }) {
   const { language, t } = useI18n();
   const tr = (a: string, b: string) => (language === "zh" ? b : a);
   const [selected, select] = useState<string[]>([]);
-  const [settings, setSettings] = useState<Settings | null>(previewOnly ? {
-    US: { enabled: true, shipping: "50" }, CA: { enabled: true, shipping: "80" },
-    GB: { enabled: true, shipping: "0" },
-  } : null);
+  const previewOnly = !!previewSettings;
+  const [settings, setSettings] = useState<Settings | null>(previewSettings ?? null);
   const managed = previewOnly || !!availableCountries.length;
-  const countries = settings ? (previewOnly ? Object.keys(settings) : enabledMarkets(settings)) : [];
+  const countries = settings ? (previewOnly ? Object.keys(settings).filter(code => settings[code].enabled) : enabledMarkets(settings)) : [];
   const names = new Intl.DisplayNames(language, { type: "region" });
   useEffect(() => {
     if (managed && !previewOnly) fetch("/api/vendor/markets").then(async res => {
@@ -182,8 +180,8 @@ export function ImportProducts({ vendor, onBusy, previewOnly = false }: {
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-5 text-sm">
       {previewOnly && <p className="rounded-md bg-amber-50 p-3 text-amber-900">
-        {tr("Preview only. Sample markets and fees. Files stay in this browser; nothing is saved or published.",
-          "仅供预览：以下为示例市场和运费，文件仅在浏览器中读取，不保存或发布商品。")}
+        {tr("Preview only. Using saved countries and fees. Files stay in this browser; nothing is saved or published.",
+          "仅供预览：使用已保存的国家和运费，文件仅在浏览器中读取，不保存或发布商品。")}
       </p>}
       {managed && <fieldset className="space-y-3">
         <legend className="font-semibold">{tr("1. Choose sales countries", "1. 勾选销售国家")}</legend>
@@ -220,8 +218,8 @@ export function ImportProducts({ vendor, onBusy, previewOnly = false }: {
           </summary>
           <ol className="mt-3 list-decimal space-y-2 pl-5">
             <li>{tr(
-              "In Sales markets, enable the country and save a delivery fee per item. Enter 0 for free delivery.",
-              "在「销售市场」开启国家，填写默认单件运费并保存。包邮填 0。",
+              "In Countries & shipping, enable the country and save a delivery fee per item. Enter 0 for free delivery.",
+              "在「国家和运费」开启国家，填写默认单件运费并保存。包邮填 0。",
             )}</li>
             <li>{tr(
               "Choose countries above, not in Excel. All selected countries share the item price. For different prices or currencies, save a draft and edit its quotes instead of importing twice.",

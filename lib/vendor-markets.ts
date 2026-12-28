@@ -3,6 +3,10 @@ import { availableCountries, enabledMarkets, pricingIssue, pricingSchema, settin
 
 export async function vendorMarkets(vendor: string) {
   if (!availableCountries.length) return null;
+  return marketSettings(vendor);
+}
+
+export async function marketSettings(vendor: string) {
   const { data, error } = await createAdminClient().from("vendor_markets").select("settings").eq("vendor_id", vendor).maybeSingle();
   if (error) throw error;
   return settingsSchema.parse(data?.settings ?? {});

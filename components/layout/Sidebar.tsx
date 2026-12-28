@@ -8,7 +8,6 @@ import { usePortalMessages } from "./LiveChatButton";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { LanguageSelect } from "./LanguageSelect";
-import { availableCountries } from "@/lib/market-pricing";
 import { Globe, Megaphone, Users } from "lucide-react";
 
 const adminItems = [
@@ -37,7 +36,7 @@ const vendorItems = [
   { href: "/vendor/products", labelKey: "nav.products", icon: Package },
   { href: "/vendor/orders", labelKey: "nav.orders", icon: Boxes },
   { href: "/vendor/messages", labelKey: "nav.messages", icon: Mail },
-  ...(availableCountries.length ? [{ href: "/vendor/markets", labelKey: "nav.markets", icon: Globe }] : []),
+  { href: "/vendor/markets", labelKey: "nav.markets", icon: Globe },
   { href: "/vendor/finance", labelKey: "nav.finance", icon: Wallet },
   { href: "/vendor/announcements", labelKey: "nav.announcements", icon: Megaphone },
   { href: "/vendor/team", labelKey: "nav.team", icon: Users },

@@ -7,6 +7,8 @@ export const currencies: Record<string, string> = {
 };
 export const availableCountries = (process.env.NEXT_PUBLIC_VENDOR_MARKETS ?? "").split(",")
   .map(code => code.trim().toUpperCase()).filter(code => Object.hasOwn(currencies, code));
+// Collect settings before enabling the new pricing flow for product uploads.
+export const configurableCountries = availableCountries.length ? availableCountries : ["US", "CA"];
 
 const country = z.string().regex(/^[A-Z]{2}$/).refine(code => Object.hasOwn(currencies, code));
 const amount = z.string().regex(/^(?:\d{1,8}(?:\.\d{0,2})?)?$/);
