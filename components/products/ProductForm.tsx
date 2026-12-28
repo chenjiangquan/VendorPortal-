@@ -721,7 +721,7 @@ function DetailsTable({ details, readOnly, onChange }: { details: DescriptionDat
                   className="focus-ring mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-sm shadow-sm disabled:bg-panel">
                   <option value="" disabled>{row.value || (language === "zh" ? "请选择" : "Select assembly")}</option>
                   {assemblyOptions.map(option => <option key={option} value={option}>
-                    {language === "zh" ? ({ No: "无需安装", Yes: "需要安装", "Partial Assembly": "部分安装" })[option] : option}
+                    {language === "zh" ? ({ No: "不需要安装", Yes: "需要安装", "Partial Assembly": "部分安装" })[option] : option}
                   </option>)}
                 </select>
               ) : (
