@@ -21,6 +21,16 @@ body {
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+/* The portal scrolls the document on desktop and main on mobile. */
+html:has(dialog:modal),
+main:has(dialog:modal) {
+  overflow: hidden;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
 * {
   box-sizing: border-box;
 }

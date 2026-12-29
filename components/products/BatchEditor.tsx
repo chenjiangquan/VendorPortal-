@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
-import { ArrowDownToLine, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowDown, ArrowLeft, Undo2, Redo2, Package } from "lucide-react";
 import { control, primary, send } from "./DeliveryTemplates";
 import { currencies, enabledMarkets, shippingFor, priceKey, type Settings } from "@/lib/market-pricing";
 import { lines, adjust, delivered, changeSchema, plan, type Product, type Change } from "@/lib/product-batch";
@@ -15,52 +16,67 @@ type Data = {
 };
 type Cell = "price" | "compare" | "shipping" | "stock";
 type Grid = Record<string, Partial<Record<Cell, string>>>;
-export function BatchEditor({ ids, close }: { ids: string[]; close: (batch?: string) => void }) {
+export function BatchEditor({ ids, returnTo }: { ids: string[]; returnTo: string }) {
   const [data, set] = useState<Data>();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const router = useRouter();
+  const leaving = useRef(false);
+  function close(batch?: string) {
+    leaving.current = true;
+    router.replace(returnTo + (batch ? (returnTo.includes("?") ? "&" : "?") + "batch=" + batch : ""));
+  }
   const [dirty, mark] = useState(false),
     [busy, wait] = useState(false);
   const zh = useI18n().language === "zh";
   useEffect(() => {
-    dialog.current?.showModal();
+    let active = true;
     send({ action: "load", ids })
-      .then(set)
+      .then((result) => {
+        if (active) set(result);
+      })
       .catch((e) => {
+        if (!active) return;
         toast.error(String(e));
         close();
       });
+    return () => {
+      active = false;
+    };
   }, []);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !busy) return;
     function unload(e: BeforeUnloadEvent) {
+      if (leaving.current) return;
       e.preventDefault();
       e.returnValue = true;
     }
     window.addEventListener("beforeunload", unload);
     return () => window.removeEventListener("beforeunload", unload);
-  }, [dirty]);
+  }, [dirty, busy]);
   function cancel() {
     if (!busy && (!dirty || confirm(zh ? "放弃未保存的更改？" : "Discard changes?"))) close();
   }
   return (
-    <dialog
-      ref={dialog}
-      onCancel={(e) => {
-        e.preventDefault();
-        cancel();
-      }}
-      className="m-auto max-h-[92dvh] w-[96vw] max-w-6xl rounded-lg p-5 text-sm text-ink backdrop:bg-black/40"
-    >
-      <header className="mb-4 flex justify-between">
-        <strong>
-          {zh ? "批量编辑" : "Bulk edit"} ({ids.length})
-        </strong>
-        <button disabled={busy} onClick={cancel} aria-label="Close">
-          <X size={18} />
+    <main className="flex h-dvh flex-col overflow-hidden bg-white text-sm text-ink">
+      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+        <button
+          className={control}
+          disabled={busy}
+          onClick={cancel}
+          aria-label={zh ? "返回产品" : "Back to products"}
+        >
+          <ArrowLeft size={16} />
         </button>
+        <h1 className="font-semibold">
+          {zh ? "批量编辑" : "Bulk edit"} · {ids.length} {zh ? "件产品" : "products"}
+        </h1>
+        {dirty && <span className="text-xs text-amber-800">{zh ? "未保存" : "Unsaved"}</span>}
       </header>
-      {data ? <Sheet data={data} mark={mark} finish={close} busy={busy} wait={wait} /> : <p>Loading…</p>}
-    </dialog>
+      {data ? (
+        <Sheet data={data} mark={mark} finish={close} busy={busy} wait={wait} />
+      ) : (
+        <p className="p-4">{zh ? "加载中…" : "Loading…"}</p>
+      )}
+    </main>
   );
 }
 function Sheet({
@@ -85,10 +101,25 @@ function Sheet({
   const codes = enabledMarkets(settings);
   const [country, choose] = useState(codes[0] ?? ""),
     [action, setAction] = useState("edit");
-  const [grid, set] = useState<Grid>({}),
+  const [grid, update] = useState<Grid>({}),
     [mode, method] = useState("set"),
     [column, select] = useState<Cell>(legacy || (managed && country) ? "price" : "stock"),
     [amount, fill] = useState("");
+  const undo = useRef<Grid[]>([]),
+    redo = useRef<Grid[]>([]);
+  function set(next: Grid) {
+    undo.current.push(grid);
+    if (undo.current.length > 60) undo.current.shift();
+    redo.current = [];
+    update(next);
+  }
+  function step(back: boolean) {
+    const next = (back ? undo : redo).current.pop();
+    if (!next) return;
+    (back ? redo : undo).current.push(grid);
+    update(next);
+    fail("");
+  }
   const [skus, setSkus] = useState<Record<string, string>>({}),
     [descriptions, describe] = useState<Record<string, string>>({});
   const [compare, both] = useState(false),
@@ -96,6 +127,12 @@ function Sheet({
     [preview, review] = useState(false),
     [error, fail] = useState("");
   const currency = managed ? currencies[country] : data.currency;
+  const symbol = currency
+    ? (new Intl.NumberFormat(language, { style: "currency", currency, currencyDisplay: "narrowSymbol" })
+        .formatToParts(0)
+        .find((part) => part.type === "currency")?.value ?? currency)
+    : "";
+  const display = (value: string, key: Cell) => (value && key !== "stock" ? symbol + value : value);
   const columns: Cell[] =
     managed && country
       ? ["price", "compare", "shipping", "stock"]
@@ -133,7 +170,9 @@ function Sheet({
   useEffect(() => mark(dirty || action !== "edit"), [dirty, action, mark]);
   function switchTo(fn: () => void) {
     if (dirty && !confirm(zh ? "切换会清除未保存的修改，继续？" : "Discard edits and switch?")) return;
-    set({});
+    undo.current = [];
+    redo.current = [];
+    update({});
     setSkus({});
     describe({});
     fn();
@@ -262,7 +301,6 @@ function Sheet({
       finish(result.batch);
     } catch (e) {
       fail(String(e));
-    } finally {
       wait(false);
     }
   }
@@ -274,8 +312,8 @@ function Sheet({
     review: zh ? "SKU 和描述（需审核）" : "SKU & overview (review required)",
   };
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+    <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
         <select
           className={control}
           disabled={preview}
@@ -302,9 +340,39 @@ function Sheet({
             ))}
           </select>
         )}
+        <div className="ml-auto flex items-center gap-2">
+          {action === "edit" && !preview && (
+            <>
+              <button
+                className={control}
+                title={zh ? "撤销" : "Undo"}
+                disabled={!undo.current.length}
+                onClick={() => step(true)}
+              >
+                <Undo2 size={16} />
+              </button>
+              <button
+                className={control}
+                title={zh ? "重做" : "Redo"}
+                disabled={!redo.current.length}
+                onClick={() => step(false)}
+              >
+                <Redo2 size={16} />
+              </button>
+            </>
+          )}
+          {preview && (
+            <button className={control} onClick={() => review(false)}>
+              {zh ? "返回" : "Back"}
+            </button>
+          )}
+          <button className={primary} onClick={save}>
+            {preview ? (zh ? "确认修改" : "Confirm changes") : zh ? "预览修改" : "Preview changes"}
+          </button>
+        </div>
       </div>
       {action === "edit" && !preview && (
-        <div className="flex flex-wrap items-center gap-2 bg-panel p-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
           <select
             className={control}
             value={column}
@@ -328,13 +396,21 @@ function Sheet({
             {column === "compare" && <option value="clear">{zh ? "清除" : "Clear"}</option>}
           </select>
           {mode !== "clear" && (
-            <input
-              type="number"
-              className={control + " w-28"}
-              aria-label="Amount"
-              value={amount}
-              onChange={(e) => fill(e.target.value)}
-            />
+            <label className={control + " inline-flex items-center gap-2 focus-within:ring-1"}>
+              {column !== "stock" && mode !== "percent" && (
+                <span aria-hidden className="text-slate-500">
+                  {symbol}
+                </span>
+              )}
+              <input
+                type="number"
+                className="w-24 outline-none"
+                aria-label="Amount"
+                value={amount}
+                onChange={(e) => fill(e.target.value)}
+              />
+              {mode === "percent" && <span aria-hidden>%</span>}
+            </label>
           )}
           {column === "price" && mode !== "set" && (
             <label>
@@ -352,19 +428,25 @@ function Sheet({
           </button>
         </div>
       )}
-      <div className="max-h-[50vh] overflow-auto rounded-md border border-line">
-        <table className="w-full text-left text-sm">
-          <thead className="sticky top-0 bg-panel text-xs">
+      <div className="min-h-48 flex-1 scroll-pt-12 scroll-pl-40 overflow-auto md:scroll-pl-64">
+        <table className="w-full border-separate border-spacing-0 text-left text-sm tabular-nums [&_th]:border-b [&_th]:border-r [&_td]:border-b [&_td]:border-r [&_td]:border-line [&_th]:border-line">
+          <thead className="sticky top-0 z-20 bg-panel text-xs">
             <tr>
-              <th className="p-3">{zh ? "产品 / 规格" : "Product / variant"}</th>
+              <th className="sticky left-0 bg-panel p-3 md:w-[32%]">
+                {zh ? "产品 / 规格" : "Product / variant"}
+              </th>
               {action === "edit" ? (
                 <>
                   {columns.map((k) => (
-                    <th key={k} className="p-2">
+                    <th key={k} className="p-2 text-right">
                       {labels[k]} {k !== "stock" && currency}
                     </th>
                   ))}
-                  {managed && <th className="p-2">{zh ? "含运费价" : "Delivered"}</th>}
+                  {managed && (
+                    <th className="p-2 text-right">
+                      {zh ? "含运费价" : "Delivered"} {currency}
+                    </th>
+                  )}
                 </>
               ) : (
                 <th>{options[action]}</th>
@@ -373,10 +455,20 @@ function Sheet({
           </thead>
           <tbody>
             {rows.map(({ row, p, old, values: v, name }, i) => (
-              <tr key={row.id} className="border-t border-line">
-                <td className="min-w-44 p-3">
-                  {name}
-                  <small className="block text-slate-500">
+              <tr key={row.id} className="group hover:bg-slate-50">
+                <td className="sticky left-0 z-10 w-40 min-w-40 max-w-40 bg-white px-3 py-2 group-hover:bg-slate-50 md:w-auto md:min-w-64 md:max-w-xs">
+                  {lines(p)[0].id === row.id && (
+                    <div className="flex items-center gap-2 font-medium">
+                      <Package size={15} className="shrink-0 text-slate-500" />
+                      <span className="min-w-0 break-words max-md:text-xs" title={p.title}>
+                        {p.title}
+                      </span>
+                    </div>
+                  )}
+                  <div className="break-words text-xs text-slate-700 md:pl-6" title={name}>
+                    {[row.option1_value, row.option2_value, row.option3_value].filter(Boolean).join(" / ")}
+                  </div>
+                  <small className="block break-all text-slate-500 md:pl-6">
                     {row.sku}{" "}
                     {managed &&
                       !p.market_pricing?.[country] &&
@@ -387,60 +479,124 @@ function Sheet({
                 {action === "edit" ? (
                   <>
                     {columns.map((k, j) => (
-                      <td key={k} className="p-2">
+                      <td key={k} className={"min-w-36 text-right " + (preview ? "p-2" : "p-0")}>
                         {preview ? (
                           v[k] !== old[k] ? (
                             <strong className="text-emerald-800">
-                              {old[k] || "∅"} → {v[k] || "∅"}
+                              {display(old[k], k) || "∅"} → {display(v[k], k) || "∅"}
                             </strong>
                           ) : (
-                            v[k]
+                            display(v[k], k)
                           )
                         ) : (
-                          <div className="flex items-center">
-                            <input
-                              className={control + " w-28 " + (old[k] !== v[k] ? "!bg-emerald-50" : "")}
-                              disabled={k === "stock" && stocks[row.id] == null}
-                              value={v[k]}
-                              aria-label={name + " " + labels[k]}
-                              onChange={(e) => {
-                                const n = { ...grid };
-                                put(n, i, k, e.target.value);
-                                set(n);
-                              }}
-                              onPaste={(e) => {
-                                const text = e.clipboardData.getData("text");
-                                if (!/[\t\n]/.test(text)) return;
-                                e.preventDefault();
-                                const n = { ...grid };
-                                text
-                                  .trimEnd()
-                                  .split(/\r?\n/)
-                                  .forEach((line, x) =>
-                                    line
-                                      .split("\t")
-                                      .forEach((value, y) => put(n, i + x, columns[j + y], value)),
-                                  );
-                                set(n);
-                              }}
-                            />
+                          <div className="group/cell flex items-center px-2 focus-within:ring-2 focus-within:ring-inset focus-within:ring-emerald-700">
+                            <label
+                              className={
+                                "flex flex-1 items-center gap-1 px-1 " +
+                                (old[k] !== v[k] ? "!bg-emerald-50" : "")
+                              }
+                            >
+                              {k !== "stock" && (
+                                <span aria-hidden className="text-slate-500">
+                                  {symbol}
+                                </span>
+                              )}
+                              <input
+                                className="w-20 min-w-0 flex-1 bg-transparent py-3 text-right outline-none disabled:opacity-50"
+                                disabled={k === "stock" && stocks[row.id] == null}
+                                value={v[k]}
+                                aria-label={name + " " + labels[k]}
+                                onChange={(e) => {
+                                  const n = { ...grid };
+                                  put(n, i, k, e.target.value);
+                                  set(n);
+                                }}
+                                data-cell={i + ":" + j}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onKeyDown={(e) => {
+                                  if (e.nativeEvent.isComposing) return;
+                                  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+                                    e.preventDefault();
+                                    step(!e.shiftKey);
+                                    return;
+                                  }
+                                  const dy =
+                                    e.key === "Enter"
+                                      ? e.shiftKey
+                                        ? -1
+                                        : 1
+                                      : e.key === "ArrowUp"
+                                        ? -1
+                                        : e.key === "ArrowDown"
+                                          ? 1
+                                          : 0;
+                                  const el = e.currentTarget;
+                                  const dx =
+                                    e.key === "ArrowLeft" && el.selectionStart === 0
+                                      ? -1
+                                      : e.key === "ArrowRight" && el.selectionEnd === el.value.length
+                                        ? 1
+                                        : 0;
+                                  if (!dx && !dy) return;
+                                  e.preventDefault();
+                                  const next = el
+                                    .closest("table")
+                                    ?.querySelector<HTMLInputElement>(
+                                      '[data-cell="' + (i + dy) + ":" + (j + dx) + '"]',
+                                    );
+                                  if (next && !next.disabled) {
+                                    next.focus({ preventScroll: true });
+                                    next.scrollIntoView({ block: "center", inline: "center" });
+                                  }
+                                }}
+                                onPaste={(e) => {
+                                  const text = e.clipboardData.getData("text");
+                                  if (!/[\t\n]/.test(text)) return;
+                                  e.preventDefault();
+                                  const n = { ...grid };
+                                  text
+                                    .trimEnd()
+                                    .split(/\r?\n/)
+                                    .forEach((line, x) =>
+                                      line
+                                        .split("\t")
+                                        .forEach((value, y) => put(n, i + x, columns[j + y], value)),
+                                    );
+                                  set(n);
+                                }}
+                              />
+                            </label>
                             {i < rows.length - 1 && (
                               <button
-                                title={zh ? "向下填充" : "Fill down"}
+                                tabIndex={-1}
+                                className="ml-1 text-slate-500 hover:text-emerald-800 md:opacity-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
+                                title={
+                                  k === "shipping"
+                                    ? zh
+                                      ? "向下填充运费（同一商品全部规格共用）"
+                                      : "Fill down delivery for all variants of affected products"
+                                    : zh
+                                      ? `将${labels[k]}填充到下方所有行`
+                                      : `Fill ${labels[k]} into all rows below`
+                                }
                                 onClick={() => {
                                   const n = { ...grid };
                                   for (let x = i + 1; x < rows.length; x++) put(n, x, k, v[k]);
                                   set(n);
                                 }}
                               >
-                                <ArrowDownToLine size={15} />
+                                <ArrowDown size={15} />
                               </button>
                             )}
                           </div>
                         )}
                       </td>
                     ))}
-                    {managed && <td className="p-2">{delivered(v)}</td>}
+                    {managed && (
+                      <td className="min-w-36 bg-emerald-50/50 p-2 text-right font-medium text-emerald-900">
+                        {display(delivered(v), "price")}
+                      </td>
+                    )}
                   </>
                 ) : (
                   <td className="p-2">
@@ -486,16 +642,9 @@ function Sheet({
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        {preview && (
-          <button className={control} onClick={() => review(false)}>
-            {zh ? "返回" : "Back"}
-          </button>
-        )}
-        <button className={primary} onClick={save}>
-          {preview ? (zh ? "确认修改" : "Confirm changes") : zh ? "预览修改" : "Preview changes"}
-        </button>
-      </div>
+      <footer className="border-t border-line bg-panel px-4 py-2 text-xs text-slate-600">
+        {rows.length} {zh ? "行" : "rows"}
+      </footer>
     </fieldset>
   );
 }

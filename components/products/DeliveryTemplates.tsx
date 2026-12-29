@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
 import { enabledMarkets, type Settings } from "@/lib/market-pricing";
 import { useCoverage, PricingDialog } from "./QuickPricing";
@@ -18,13 +18,15 @@ export async function send(body: unknown) {
   if (!res.ok) throw Error(json.error);
   return json;
 }
-export function Progress({ batch, onDone }: { batch: string; onDone?: () => void }) {
+export function Progress({ onDone }: { onDone?: () => void }) {
+  const batch = useSearchParams().get("batch") ?? "";
   const router = useRouter(),
     zh = useI18n().language === "zh";
   const [states, change] = useState<string[]>([]);
   const [current, select] = useState(batch);
   useEffect(() => {
-    if (!batch)
+    if (batch) select(batch);
+    else
       fetch("/api/vendor/batch?batch=latest")
         .then((r) => r.json())
         .then((data) => select(data.batch ?? ""))
@@ -35,7 +37,7 @@ export function Progress({ batch, onDone }: { batch: string; onDone?: () => void
     let stop = false;
     let pending = !!batch;
     async function poll() {
-      const res = await fetch("/api/vendor/batch?batch=" + current).catch(() => null);
+      const res = await fetch("/api/vendor/batch?batch=" + encodeURIComponent(current)).catch(() => null);
       if (stop || !res?.ok) return;
       const items: string[] = await res.json();
       change(items);
@@ -80,11 +82,10 @@ export function Progress({ batch, onDone }: { batch: string; onDone?: () => void
 export function DeliverySettings({ initial }: { initial: Settings }) {
   const [settings, set] = useState(initial);
   const coverage = useCoverage();
-  const [batch, track] = useState("");
   const [targets, open] = useState<string[]>([]);
   return (
     <>
-      {batch && <Progress key={batch} batch={batch} onDone={coverage.reload} />}
+      <Progress onDone={coverage.reload} />
       <MarketSettings
         initial={settings}
         coverage={coverage}
@@ -94,18 +95,7 @@ export function DeliverySettings({ initial }: { initial: Settings }) {
           if (added.length) open(added);
         }}
       />
-      {(!!targets.length || !!coverage.target) && (
-        <PricingDialog
-          targets={targets}
-          coverage={coverage}
-          settings={settings}
-          close={() => {
-            open([]);
-            coverage.start("");
-          }}
-          submit={async (changes) => track((await send({ action: "save", changes })).batch)}
-        />
-      )}
+      {!!targets.length && <PricingDialog targets={targets} coverage={coverage} close={() => open([])} />}
     </>
   );
 }

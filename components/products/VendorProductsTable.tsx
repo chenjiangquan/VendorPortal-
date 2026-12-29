@@ -1,6 +1,5 @@
 "use client";
 
-import { BatchEditor } from "./BatchEditor";
 import { Progress } from "./DeliveryTemplates";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -49,8 +48,6 @@ export function VendorProductsTable({
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const [loading, setLoading] = useState(false);
-  const [editing,edit]=useState(false);
-  const [batch,track]=useState("");
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search), 300);
     return () => window.clearTimeout(timer);
@@ -131,8 +128,7 @@ export function VendorProductsTable({
 
   return (
     <div className="space-y-4">
-      {editing&&<BatchEditor ids={selectedIds} close={id=>{edit(false);if(id!==undefined){track(id);setSelectedIds([]);router.refresh()}}}/>}
-      <Progress key={batch} batch={batch}/>
+      <Progress/>
       {selectedIds.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4 shadow-sm">
           <span className="text-sm font-semibold text-ink">{t("common.selected").replace("{count}", String(selectedIds.length))}</span>
@@ -140,7 +136,7 @@ export function VendorProductsTable({
             <button disabled={loading || !submitProducts.length || selectedProducts.some(p => p.revision)} onClick={bulkSubmit} className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
               {loading ? t("common.submitting") : t("product.bulkSubmit")}
             </button>
-            <button disabled={loading || !canEdit} title={language==="zh"?"一次最多100个无待审核申请的在线产品":"Up to 100 live products without pending requests"} onClick={()=>edit(true)} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50">
+            <button disabled={loading || !canEdit} title={language==="zh"?"一次最多100个无待审核申请的在线产品":"Up to 100 live products without pending requests"} onClick={()=>window.location.assign("/vendor/products/bulk?ids="+selectedIds.join(",")+"&from="+encodeURIComponent(window.location.search))} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50">
               {language==="zh"?"批量编辑":"Bulk edit"}
             </button>
             <button disabled={loading} onClick={bulkDelete} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">

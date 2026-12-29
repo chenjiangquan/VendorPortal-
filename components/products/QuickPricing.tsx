@@ -1,5 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { currencies, shippingFor, total, type Settings } from "@/lib/market-pricing";
@@ -22,7 +24,7 @@ export function useCoverage() {
   const zh = useI18n().language === "zh";
   const [data, set] = useState<Coverage>();
   const [failed, fail] = useState(false);
-  const [target, start] = useState("");
+  const router = useRouter();
   const [rev, setRev] = useState(0);
   const reload = useCallback(() => setRev((x) => x + 1), []);
   useEffect(() => {
@@ -43,8 +45,7 @@ export function useCoverage() {
   return {
     data,
     reload,
-    target,
-    start,
+    start: (code: string) => router.push("/vendor/products/bulk?country=" + code),
     status: failed ? (zh ? "加载失败" : "Load failed") : zh ? "加载中…" : "Loading…",
   };
 }
@@ -54,17 +55,14 @@ const field = button + " mt-1 block w-full bg-white";
 type Props = {
   targets: string[];
   coverage: ReturnType<typeof useCoverage>;
-  settings: Settings;
   close: () => void;
-  submit: (changes: Change[]) => Promise<void>;
 };
-export function PricingDialog({ targets, coverage, settings, close, submit }: Props) {
+export function PricingDialog({ targets, coverage, close }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { language } = useI18n(),
     zh = language === "zh",
     names = new Intl.DisplayNames(language, { type: "region" });
-  const [busy, wait] = useState(false);
-  const { target, start, data } = coverage;
+  const { start, data } = coverage;
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -76,79 +74,99 @@ export function PricingDialog({ targets, coverage, settings, close, submit }: Pr
       aria-labelledby="market-title"
       onCancel={(e) => {
         e.preventDefault();
-        if (!busy) close();
+        close();
       }}
       className="m-auto max-h-[90dvh] w-[94vw] max-w-3xl overflow-auto rounded-lg p-5 text-sm text-ink backdrop:bg-black/40"
     >
       <h2 id="market-title" className="mb-2 text-lg font-semibold">
-        {target
-          ? (zh ? "补充报价" : "Add quotes") + " · " + names.of(target) + " · " + currencies[target]
-          : zh
-            ? "已开启新的销售国家"
-            : "New markets enabled"}
+        {zh ? "已开启新的销售国家" : "New markets enabled"}
       </h2>
       <p className="mb-4 text-slate-600">
         {zh
           ? "仅新增缺失的报价，已有报价不变。未报价的商品不会在该国销售。"
           : "Only missing quotes are added. Existing quotes stay unchanged. Unpriced products remain unavailable in this market."}
       </p>
-      {target ? (
-        <Editor
-          key={target}
-          target={target}
-          settings={settings}
-          busy={busy}
-          close={close}
-          save={async (changes) => {
-            wait(true);
-            try {
-              await submit(changes);
-              toast.success(zh ? "已加入同步队列" : "Updates queued");
-              close();
-            } catch (e) {
-              toast.error(e instanceof Error ? e.message : "Failed");
-            } finally {
-              wait(false);
-            }
-          }}
-        />
-      ) : (
-        <>
-          {!data && (
-            <button className={button} onClick={coverage.reload}>
-              {coverage.status} · {zh ? "刷新" : "Refresh"}
-            </button>
-          )}
-          {data &&
-            targets.map((code) => {
-              const count = data.total - (data.counts[code] ?? 0);
-              return (
-                <div
-                  key={code}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-3"
-                >
-                  <strong>
-                    {names.of(code)} · {currencies[code]}
-                  </strong>
-                  <span>
-                    {zh ? "待报价" : "Missing"} {count} / {data.total}
-                  </span>
-                  {count > 0 && (
-                    <button className={primary} onClick={() => start(code)}>
-                      {zh ? "立即设置价格" : "Set prices now"}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          <div className="mt-3 text-right">
-            <button className={button} onClick={close}>
-              {zh ? "稍后设置" : "Set up later"}
-            </button>
-          </div>
-        </>
+      {!data && (
+        <button className={button} onClick={coverage.reload}>
+          {coverage.status} · {zh ? "刷新" : "Refresh"}
+        </button>
       )}
+      {data &&
+        targets.map((code) => {
+          const count = data.total - (data.counts[code] ?? 0);
+          return (
+            <div
+              key={code}
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-3"
+            >
+              <strong>
+                {names.of(code)} · {currencies[code]}
+              </strong>
+              <span>
+                {zh ? "待报价" : "Missing"} {count} / {data.total}
+              </span>
+              {count > 0 && (
+                <button className={primary} onClick={() => start(code)}>
+                  {zh ? "立即设置价格" : "Set prices now"}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      <div className="mt-3 text-right">
+        <button className={button} onClick={close}>
+          {zh ? "稍后设置" : "Set up later"}
+        </button>
+      </div>
     </dialog>
+  );
+}
+export function QuoteSheet({ target, settings }: { target: string; settings: Settings }) {
+  const { language } = useI18n(),
+    zh = language === "zh";
+  const [busy, wait] = useState(false);
+  const router = useRouter();
+  const close = () => router.replace("/vendor/markets");
+  return (
+    <main className="flex h-dvh flex-col bg-white text-sm text-ink">
+      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+        <button
+          className={button}
+          disabled={busy}
+          aria-label={zh ? "返回国家和运费" : "Back to markets"}
+          onClick={close}
+        >
+          <ArrowLeft size={16} />
+        </button>
+        <h1 className="font-semibold">
+          {zh ? "产品 / 补充报价" : "Products / Add quotes"} ·{" "}
+          {new Intl.DisplayNames(language, { type: "region" }).of(target)} · {currencies[target]}
+        </h1>
+      </header>
+      <Editor
+        target={target}
+        settings={settings}
+        busy={busy}
+        close={close}
+        save={async (changes) => {
+          wait(true);
+          try {
+            const response = await fetch("/api/vendor/batch", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "save", changes }),
+            });
+            const result = await response.json();
+            if (!response.ok) throw Error(result.error);
+            toast.success(zh ? "已加入同步队列" : "Updates queued");
+            router.replace("/vendor/markets?batch=" + result.batch);
+          } catch (e) {
+            toast.error(e instanceof Error ? e.message : "Failed");
+            wait(false);
+          }
+        }}
+      />
+    </main>
   );
 }
 function Editor({
@@ -253,7 +271,7 @@ function Editor({
   }
 
   return (
-    <fieldset disabled={busy} className="min-w-0">
+    <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-4">
       {status ? (
         <p>
           {status === "loading"
@@ -268,7 +286,7 @@ function Editor({
         <p>{zh ? "暂无可用的来源报价" : "No source quotes available"}</p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
             <label>
               {zh ? "参考国家" : "Price source"}
               <select
@@ -343,9 +361,9 @@ function Editor({
               ? `匹配 ${rows.length} / 待报价 ${items.length}，每批最多 100 件。仅使用参考商品价，不含原运费。`
               : `${rows.length} of ${items.length} missing quotes match. Up to 100 products per batch. Source shipping excluded.`}
           </p>
-          <div className="max-h-[36dvh] overflow-auto rounded-md border border-line">
-            <table className="w-full text-right text-xs tabular-nums [&_td]:p-2 [&_th]:p-2">
-              <thead className="sticky top-0 bg-panel">
+          <div className="min-h-48 flex-1 overflow-auto border border-line">
+            <table className="w-full min-w-[650px] text-right text-sm tabular-nums [&_td]:border-b [&_td]:border-line [&_td]:p-2 [&_th]:p-2">
+              <thead className="sticky top-0 z-10 bg-panel">
                 <tr>
                   <th className="text-left">
                     <label>
@@ -374,7 +392,7 @@ function Editor({
               {rows.map((p) => (
                 <tbody key={p.id} className="border-t border-line">
                   <tr>
-                    <td colSpan={5} className="text-left font-medium">
+                    <td colSpan={5} className="bg-panel text-left font-medium">
                       <label>
                         <input
                           type="checkbox"
@@ -390,7 +408,7 @@ function Editor({
                   </tr>
                   {p.rows.map((r) => (
                     <tr key={r.id}>
-                      <td className="text-left">{r.label || "—"}</td>
+                      <td className="sticky left-0 bg-white text-left">{r.label || "—"}</td>
                       <td>{r.prices[from]}</td>
                       <td>{r.price || "—"}</td>
                       <td>{r.shipping || "—"}</td>
