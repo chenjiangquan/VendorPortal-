@@ -4,21 +4,11 @@ import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { ArrowDownToLine, X } from "lucide-react";
 import { control, primary, send } from "./DeliveryTemplates";
-import { currencies, enabledMarkets, priceKey, type Settings } from "@/lib/market-pricing";
-import {
-  lines,
-  adjust,
-  delivered,
-  changeSchema,
-  plan,
-  type Product,
-  type Template,
-  type Change,
-} from "@/lib/product-batch";
+import { currencies, enabledMarkets, shippingFor, priceKey, type Settings } from "@/lib/market-pricing";
+import { lines, adjust, delivered, changeSchema, plan, type Product, type Change } from "@/lib/product-batch";
 
 type Data = {
   selected: Product[];
-  list: Template[];
   settings: Settings;
   currency: string;
   stocks: Record<string, number | null>;
@@ -89,13 +79,12 @@ function Sheet({
   const { language } = useI18n(),
     zh = language === "zh",
     names = new Intl.DisplayNames(language, { type: "region" });
-  const { selected, settings, list, stocks } = data;
+  const { selected, settings, stocks } = data;
   const managed = selected.every((p) => !!p.market_pricing),
     legacy = selected.every((p) => !p.market_pricing);
   const codes = enabledMarkets(settings);
   const [country, choose] = useState(codes[0] ?? ""),
-    [action, setAction] = useState("edit"),
-    [template, setTemplate] = useState(list[0]?.id ?? "");
+    [action, setAction] = useState("edit");
   const [grid, set] = useState<Grid>({}),
     [mode, method] = useState("set"),
     [column, select] = useState<Cell>(legacy || (managed && country) ? "price" : "stock"),
@@ -129,6 +118,8 @@ function Sheet({
         shipping: item?.shipping ?? settings[country]?.shipping ?? "",
       };
       const values = { ...old, ...grid[row.id] };
+      if (managed && country && !item && grid[row.id]?.shipping === undefined)
+        values.shipping = shippingFor(settings[country], values.price);
       return {
         p,
         row,
@@ -179,7 +170,6 @@ function Sheet({
       fail(String(e));
     }
   }
-  const t = list.find((t) => t.id === template);
   function changes() {
     const out: Change[] = [];
     for (const p of selected) {
@@ -187,9 +177,6 @@ function Sheet({
       if (action === "pause" || action === "resume") {
         if (p.vendor_paused === (action === "pause")) continue;
         c.pause = action === "pause";
-      } else if (action === "template") {
-        c.template = template;
-        c.revision = t?.revision;
       } else if (action === "remove") {
         if (!p.market_pricing?.[country]) continue;
         c.country = country;
@@ -200,7 +187,21 @@ function Sheet({
           const line: Change["rows"][number] = { id: r.row.id };
           if (v.price !== old.price) line.price = v.price;
           if (v.compare !== old.compare) line.compare = v.compare;
-          if (managed && v.shipping !== old.shipping) c.shipping = v.shipping;
+          if (
+            managed &&
+            country &&
+            grid[r.row.id]?.shipping !== undefined &&
+            (v.shipping !== old.shipping || !p.market_pricing?.[country])
+          )
+            c.shipping = v.shipping;
+          if (
+            managed &&
+            country &&
+            !p.market_pricing?.[country] &&
+            line.price &&
+            grid[r.row.id]?.shipping === undefined
+          )
+            line.expectedShipping = v.shipping;
           if (v.stock !== old.stock) {
             if (!/^\d+$/.test(v.stock)) throw Error(labels.stock);
             line.stock = Number(v.stock);
@@ -214,12 +215,11 @@ function Sheet({
           (c.shipping !== undefined || c.rows.some((x) => x.price !== undefined || x.compare !== undefined))
         ) {
           c.country = country;
-          if (!p.market_pricing?.[country]) c.shipping ??= settings[country].shipping;
         }
       }
       if (!changeSchema.safeParse(c).success)
         throw Error(zh ? "请检查价格、运费和库存" : "Invalid prices, delivery or stock");
-      plan(p, c, settings, t);
+      plan(p, c, settings);
       out.push(c);
     }
     if (!out.length) throw Error(zh ? "没有可保存的更改" : "No changes");
@@ -268,9 +268,7 @@ function Sheet({
   }
   const options: Record<string, string> = {
     edit: zh ? "价格、库存与新增国家" : "Prices, stock & new markets",
-    ...(managed && country
-      ? { template: zh ? "应用运费模板" : "Apply template", remove: zh ? "移除销售国家" : "Remove country" }
-      : {}),
+    ...(managed && country ? { remove: zh ? "移除销售国家" : "Remove country" } : {}),
     pause: zh ? "停售" : "Pause sales",
     resume: zh ? "恢复销售" : "Resume sales",
     review: zh ? "SKU 和描述（需审核）" : "SKU & overview (review required)",
@@ -300,21 +298,6 @@ function Sheet({
             {codes.map((k) => (
               <option key={k} value={k}>
                 {names.of(k)} · {currencies[k]}
-              </option>
-            ))}
-          </select>
-        )}
-        {action === "template" && (
-          <select
-            className={control}
-            disabled={preview}
-            value={template}
-            onChange={(e) => setTemplate(e.target.value)}
-          >
-            <option value="">{zh ? "选择模板" : "Select template"}</option>
-            {list.map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.name}
               </option>
             ))}
           </select>
@@ -480,14 +463,6 @@ function Sheet({
                           />
                         )}
                       </div>
-                    ) : action === "template" ? (
-                      Object.entries(p.market_pricing ?? {})
-                        .filter(([k]) => settings[k]?.enabled)
-                        .map(([k, m]) => (
-                          <div key={k}>
-                            {k} {m.items[priceKey(row)]?.shipping} → {t?.rates[k] ?? "?"} {m.currency}
-                          </div>
-                        ))
                     ) : action === "remove" ? (
                       p.market_pricing?.[country] ? (
                         country
@@ -517,7 +492,7 @@ function Sheet({
             {zh ? "返回" : "Back"}
           </button>
         )}
-        <button className={primary} disabled={action === "template" && !t} onClick={save}>
+        <button className={primary} onClick={save}>
           {preview ? (zh ? "确认修改" : "Confirm changes") : zh ? "预览修改" : "Preview changes"}
         </button>
       </div>

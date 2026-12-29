@@ -117,3 +117,15 @@ test("missing-only requires every variant before a new market can be added", () 
   assert.deepEqual(result.markets.US,product.market_pricing.US);
   assert.equal(Object.keys(result.markets.CA.items).length,2);
 });
+test("quick quotes use per-variant tiers and reject changed fees", () => {
+  const variants = ["small", "large"].map(option1_value => ({id:crypto.randomUUID(), option1_value}));
+  const product = {...p, has_variants:true, product_variants:variants, market_pricing:{US:{
+    currency:"USD", items:Object.fromEntries(variants.map(v=>[priceKey(v),us.items[key]]))
+  }}};
+  const rule={enabled:true,shipping:"0",tiers:[{below:"200",shipping:"30"}]};
+  const change=changeSchema.parse({...input,country:"CA",missingOnly:true,rows:variants.map((r,i)=>({id:r.id,price:i?"200":"199",expectedShipping:i?"0":"30"}))});
+  const result=plan(product,change,{...settings,CA:rule}).patch.markets;
+  assert.deepEqual(result.US,product.market_pricing.US);
+  assert.deepEqual(variants.map(v=>result.CA.items[priceKey(v)].shipping),["30","0"]);
+  assert.throws(()=>plan(product,change,{...settings,CA:{...rule,shipping:"10"}}));
+});

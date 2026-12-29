@@ -1,13 +1,14 @@
 "use client";
 
 import type { useCoverage } from "./QuickPricing";
+import { ShippingRules } from "./ShippingRules";
 import Link from "next/link";
 import { CheckCheck, MinusCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
-import { availableCountries, configurableCountries, currencies, enabledMarkets, priceKey, total, type Pricing, type Settings, type OptionValues } from "@/lib/market-pricing";
+import { availableCountries, configurableCountries, currencies, enabledMarkets, shippingFor, priceKey, total, type Pricing, type Settings, type OptionValues } from "@/lib/market-pricing";
 
 const field = "mt-1 w-full min-w-0 rounded-md border border-line bg-white px-3 py-2 text-sm text-ink disabled:bg-panel";
 function Toggle({ label, checked, disabled, change }: { label: string; checked: boolean; disabled?: boolean; change: (v:boolean)=>void }) {
@@ -37,7 +38,7 @@ const orderedCountries = [
   ...configurableCountries.filter(code => !priority.includes(code))
 ];
 
-export function MarketSettings({ initial, mark, onSaved, coverage }: { coverage:ReturnType<typeof useCoverage>; initial: Settings; mark:(v:boolean)=>void; onSaved:(value:Settings)=>void }) {
+export function MarketSettings({ initial, onSaved, coverage }: { coverage:ReturnType<typeof useCoverage>; initial: Settings; onSaved:(value:Settings)=>void }) {
   const { language } = useI18n();
   const zh = language === "zh";
   const names = new Intl.DisplayNames(language, { type: "region" });
@@ -60,13 +61,13 @@ export function MarketSettings({ initial, mark, onSaved, coverage }: { coverage:
   const missing = enabled.filter(code => !settings[code].shipping);
   const dirty = orderedCountries.some(code =>
     !!settings[code]?.enabled !== !!saved[code]?.enabled ||
-    (settings[code]?.shipping ?? "") !== (saved[code]?.shipping ?? ""));
+    (settings[code]?.shipping ?? "") !== (saved[code]?.shipping ?? "") || JSON.stringify(settings[code]?.tiers)!==JSON.stringify(saved[code]?.tiers));
   const countries = orderedCountries.filter(code =>
     (filter === "all" || !!settings[code]?.enabled === (filter === "on")) &&
     [code, names.of(code), currencies[code]].some(text => text?.toLowerCase().includes(query))
   );
   const [busy, saving] = useState(false);
-  useEffect(()=>mark(dirty),[dirty,mark]);
+  const [editing,edit] = useState("");
   useEffect(() => {
     if (!dirty) return;
     const message = zh ? "国家和运费设置尚未保存，确定离开吗？" : "Leave without saving your market settings?";
@@ -95,7 +96,7 @@ export function MarketSettings({ initial, mark, onSaved, coverage }: { coverage:
 
   function toggleAll() {
     set(Object.fromEntries(orderedCountries.map(code => [
-      code, { enabled: !allOn, shipping: settings[code]?.shipping ?? "" }
+      code, { ...settings[code], enabled: !allOn, shipping: settings[code]?.shipping ?? "" }
     ])));
     setSearch("");
     setFilter("all");
@@ -103,8 +104,9 @@ export function MarketSettings({ initial, mark, onSaved, coverage }: { coverage:
   }
 
   function applyShipping(codes: string[], shipping: string) {
+    if (codes.some(code=>settings[code]?.tiers?.length) && !confirm(zh?"将用统一运费替换所选国家的分档运费，确定继续？":"Replace tiered rates with a flat fee for these countries?")) return;
     const next = { ...settings };
-    for (const code of codes) next[code] = { ...settings[code], shipping };
+    for (const code of codes) next[code] = { enabled:true, shipping };
     set(next);
     setAmount("");
   }
@@ -115,7 +117,7 @@ export function MarketSettings({ initial, mark, onSaved, coverage }: { coverage:
       setFilter("all");
       setSearch("");
       requestAnimationFrame(() => {
-        const first = list.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+        const first = list.current?.querySelector<HTMLButtonElement>('input[aria-invalid="true"]');
         first?.focus({ preventScroll: true });
         first?.scrollIntoView({ block: "center" });
       });
@@ -140,6 +142,7 @@ export function MarketSettings({ initial, mark, onSaved, coverage }: { coverage:
     finally { saving(false); }
   }
   return <div className="max-w-4xl">
+    {editing && <ShippingRules code={editing} rule={settings[editing]} close={()=>edit("")} apply={value=>{set({...settings,[editing]:value});edit("")}}/>}
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">{zh ? "新商品销售国家" : "Countries for new products"} ({enabledCount}/{orderedCountries.length})</h2>
       <div className="flex flex-wrap gap-2">
@@ -206,9 +209,10 @@ export function MarketSettings({ initial, mark, onSaved, coverage }: { coverage:
                 {zh?"补充报价":"Add quotes"} ({coverage.data.total-(coverage.data.counts[code]??0)})
               </button>}
           </div>}
-          {row.enabled && <Amount label={zh ? "默认单件运费" : "Default delivery per item"} currency={currency} value={row.shipping} yen={code==="JP"} disabled={busy}
-              invalid={validate && !row.shipping}
-              change={shipping=>set({...settings,[code]:{...row,shipping}})} />}
+          {row.enabled && <div className="flex items-center gap-3 text-sm">
+            <span className="text-xs text-slate-600">{row.tiers?.length ? (zh ? `分档运费 · ${row.tiers.length+1} 档` : `${row.tiers.length+1} delivery tiers`) : row.shipping ? (Number(row.shipping)===0 ? (zh?"包邮":"Free delivery") : row.shipping+" "+currency) : (zh?"未设置运费":"Delivery not set")}</span>
+            <button type="button" disabled={busy} aria-invalid={validate && !row.shipping} onClick={()=>edit(code)} className="rounded-md border border-line bg-white px-4 py-2 font-medium text-[#103f27] hover:bg-panel aria-invalid:border-red-600">{zh?"设置":"Set delivery"}</button>
+          </div>}
         </div>;
       })}
     </div>
@@ -243,7 +247,7 @@ export function MarketPricing({ settings, prices, update, rows, readOnly }: {
         </div>
         {market && rows.map(row=>{
           const key = priceKey(row);
-          const item = market.items[key] ?? {price:"", shipping:market.rate ?? settings[code].shipping, compare:""};
+          const item = market.items[key] ?? {price:"", shipping:market.rate ?? shippingFor(settings[code],""), compare:""};
           const labels = {price:zh?"商品售价":"Item price",shipping:zh?"单件运费":"Delivery per item",compare:zh?"折扣前商品价":"Compare-at price"};
           return <div key={key} className="space-y-2 text-sm">
             <div className="break-words font-medium">{[row.option1_value,row.option2_value,row.option3_value].filter(Boolean).join(" / ")}</div>
@@ -251,6 +255,8 @@ export function MarketPricing({ settings, prices, update, rows, readOnly }: {
               {(["price","shipping","compare"] as const).map(k=><Amount key={k} label={labels[k]} yen={code==="JP"} value={item[k]} disabled={readOnly}
                 change={v=>{
                   const items = {...market.items,[key]:{...item,[k]:v}};
+                  if(k==="price" && market.rate===undefined && settings[code].tiers?.length)
+                    items[key].shipping=shippingFor(settings[code],v);
                   if(k==="shipping"){
                     for(const id of Object.keys(items)) items[id]={...items[id],shipping:v};
                     update({...prices,[code]:{currency,items,rate:v}});

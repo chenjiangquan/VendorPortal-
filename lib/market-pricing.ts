@@ -13,8 +13,18 @@ export const availableCountries = rollout === undefined ? configurableCountries 
 
 const country = z.string().regex(/^[A-Z]{2}$/).refine(code => Object.hasOwn(currencies, code));
 const amount = z.string().regex(/^(?:\d{1,8}(?:\.\d{0,2})?)?$/);
-export const settingsSchema = z.record(country, z.object({ enabled: z.boolean(), shipping: amount }));
+const fee = z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/);
+export const tiersSchema = z.array(z.object({ below: fee, shipping: fee })).max(30)
+  .refine(rows => rows.every((row,i) => Number(row.below) > Number(rows[i-1]?.below ?? 0)));
+export const settingsSchema = z.record(country, z.object({
+  enabled: z.boolean(), shipping: amount, tiers: tiersSchema.optional()
+})).refine(settings => !settings.JP?.tiers?.some(t => t.below.includes(".") || t.shipping.includes(".")));
 export type Settings = z.infer<typeof settingsSchema>;
+export function shippingFor(rule: Settings[string], price: string) {
+  if (!rule.tiers?.length) return rule.shipping;
+  if (!price) return "";
+  return rule.tiers.find(t => Number(price) < Number(t.below))?.shipping ?? rule.shipping;
+}
 export const pricingSchema = z.record(country, z.object({
   template: z.uuid().optional(),
   revision: z.uuid().optional(),
@@ -41,7 +51,7 @@ export function workbookPricing(codes: string[], settings: Settings, rows: Workb
     currency: currencies[code],
     items: Object.fromEntries(rows.map(row => [
       priceKey(row),
-      { price: String(row.price), compare: String(row.compare_at_price ?? ""), shipping: settings[code].shipping }
+      { price: String(row.price), compare: String(row.compare_at_price ?? ""), shipping: shippingFor(settings[code], String(row.price)) }
     ]))
   }]));
 }

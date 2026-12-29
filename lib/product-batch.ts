@@ -3,6 +3,7 @@ import {
   currencies,
   enabledMarkets,
   priceKey,
+  shippingFor,
   pricingIssue,
   pricingSchema,
   total,
@@ -56,6 +57,7 @@ export const changeSchema = z
           .object({
             id: z.uuid(),
             price: amount.optional(),
+            expectedShipping: amount.optional(),
             compare: z.union([amount, z.literal("")]).optional(),
             stock: z.number().int().min(0).max(2147483647).optional(),
             before: z.number().int().optional(),
@@ -127,15 +129,22 @@ export function plan(p: Product, c: Change, settings: Settings, template?: Templ
         const edit = changes.get(row.id),
           key = priceKey(row),
           old = market.items[key];
+        const price = edit?.price ?? old?.price ?? "";
+        const shipping = old?.shipping ?? shippingFor(settings[code], price);
+        if (edit?.expectedShipping !== undefined && shipping !== edit.expectedShipping)
+          throw Error("Delivery rate changed / 运费已变化，请刷新");
         market.items[key] = {
-          price: edit?.price ?? old?.price ?? "",
+          price,
           compare: edit?.compare ?? old?.compare ?? "",
-          shipping: old?.shipping ?? settings[code].shipping,
+          shipping,
         };
       }
-      if (c.missingOnly) {
+      if (c.missingOnly && c.shipping === undefined) {
+        if (rows.some(row => !changes.get(row.id)?.expectedShipping)) throw Error("Missing delivery / 缺少运费");
+        markets[code] = market;
+      } else if (c.missingOnly) {
         const shipping = template ? rate(template, code) : settings[code].shipping;
-        if (c.shipping !== shipping) throw Error("Delivery rate changed / 运费已变化，请刷新");
+        if ((!template && settings[code].tiers?.length) || c.shipping !== shipping) throw Error("Delivery rate changed / 运费已变化，请刷新");
         markets[code] = applyRate(market, shipping, template);
       } else markets[code] = c.shipping === undefined ? market : applyRate(market, c.shipping);
     }

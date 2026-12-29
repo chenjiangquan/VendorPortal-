@@ -1,6 +1,6 @@
 "use client";
 
-import { availableCountries, enabledMarkets, currencies, workbookPricing, total, type Settings } from "@/lib/market-pricing";
+import { availableCountries, enabledMarkets, currencies, workbookPricing, shippingFor, total, type Settings } from "@/lib/market-pricing";
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import type JSZip from "jszip";
@@ -202,7 +202,7 @@ export function ImportProducts({ vendor, onBusy, previewSettings }: {
               <span className="font-medium">{names.of(code)} · {currencies[code]}
                 <span className="block text-xs font-normal text-slate-600">
                   {!shipping ? tr("Set delivery first", "请先设置运费") : otherCurrency ? tr("Different currency", "币种不同") :
-                    tr("Delivery per item: ", "单件运费：") + shipping}
+                    settings![code].tiers?.length ? tr("Tiered delivery","分档运费") : tr("Delivery per item: ", "单件运费：") + shipping}
                 </span>
               </span>
             </label>;
@@ -218,8 +218,8 @@ export function ImportProducts({ vendor, onBusy, previewSettings }: {
           </summary>
           <ol className="mt-3 list-decimal space-y-2 pl-5">
             <li>{tr(
-              "In Countries & shipping, enable the country and save a delivery fee per item. Enter 0 for free delivery.",
-              "在「国家和运费」开启国家，填写默认单件运费并保存。包邮填 0。",
+              "In Countries & shipping, enable the country and set flat or tiered delivery per item. Enter 0 for free delivery.",
+              "在「国家和运费」开启国家，点击「设置」填写固定或分档运费并保存。包邮填 0。",
             )}</li>
             <li>{tr(
               "Choose countries above, not in Excel. All selected countries share the item price. For different prices or currencies, save a draft and edit its quotes instead of importing twice.",
@@ -434,11 +434,10 @@ export function ImportProducts({ vendor, onBusy, previewSettings }: {
                     <td className="p-3">{g.product.title}
                       {managed && !g.errors.length && selected.map(code => {
                         const rows = g.product.has_variants ? g.product.variants : [g.product];
-                        const values = rows.map(row => Number(row.price));
-                        const delivered = (n: number) => total(String(n), settings![code].shipping);
+                        const values = rows.map(row => Number(total(String(row.price), shippingFor(settings![code],String(row.price)))));
                         const min = Math.min(...values), max = Math.max(...values);
                         return <div key={code} className="text-xs text-emerald-900">
-                          {code} · {tr("Delivered", "含运费")} {currencies[code]} {delivered(min)}{max > min && " – " + delivered(max)}
+                          {code} · {tr("Delivered", "含运费")} {currencies[code]} {min.toFixed(2)}{max > min && " – " + max.toFixed(2)}
                         </div>;
                       })}</td>
                     <td className="p-3">{g.count}</td>

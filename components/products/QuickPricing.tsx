@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
-import { currencies, total, type Settings } from "@/lib/market-pricing";
-import { quotePrice, type Template, type Change } from "@/lib/product-batch";
+import { currencies, shippingFor, total, type Settings } from "@/lib/market-pricing";
+import { quotePrice, type Change } from "@/lib/product-batch";
 
 type Coverage = { counts: Record<string, number>; total: number; legacy: number };
 type Candidate = {
@@ -167,24 +167,21 @@ function Editor({
   const { language } = useI18n(),
     zh = language === "zh",
     names = new Intl.DisplayNames(language, { type: "region" });
-  const [items, setItems] = useState<Candidate[]>([]),
-    [templates, setTemplates] = useState<Template[]>([]);
+  const [items, setItems] = useState<Candidate[]>([]);
   const [status, setStatus] = useState("loading");
   const [source, choose] = useState(""),
     [method, mode] = useState(""),
     [percent, adjust] = useState("");
-  const [template, pick] = useState(""),
-    [query, search] = useState(""),
+  const [query, search] = useState(""),
     [ids, select] = useState<string[]>([]);
   const [fx, setFx] = useState<{ pair: string; date: string; rate: number }>();
   const unit = currencies[target];
   useEffect(() => {
     let active = true;
-    Promise.all([read(path + "?target=" + target), read("/api/vendor/batch")])
-      .then(([result, list]) => {
+    read(path + "?target=" + target)
+      .then((result) => {
         if (!active) return;
         setItems(result.products);
-        setTemplates(list.filter((t: Template) => t.rates[target]));
         setStatus("");
       })
       .catch(() => {
@@ -217,8 +214,6 @@ function Editor({
     };
   }, [pair, base, same, unit]);
   const rate = same ? 1 : fx?.pair === pair ? fx.rate : 0;
-  const t = templates.find((x) => x.id === template);
-  const shipping = t ? t.rates[target] : settings[target].shipping;
   const delta = action === "percent" ? (percent.trim() ? Number(percent) : NaN) : 0;
   const visible = items.filter(
     (p) =>
@@ -228,10 +223,13 @@ function Editor({
   );
   const rows = visible.map((p) => ({
     ...p,
-    rows: p.rows.map((r) => ({ ...r, price: quotePrice(r.prices[from], rate, delta, unit) })),
+    rows: p.rows.map((r) => {
+      const price = quotePrice(r.prices[from], rate, delta, unit);
+      return { ...r, price, shipping: shippingFor(settings[target], price) };
+    }),
   }));
   const selected = rows.filter((p) => ids.includes(p.id));
-  const valid = !!shipping && selected.length > 0 && selected.every((p) => p.rows.every((r) => !!r.price));
+  const valid = selected.length > 0 && selected.every((p) => p.rows.every((r) => !!r.price && !!r.shipping));
   function confirmPrices() {
     if (
       !valid ||
@@ -249,10 +247,7 @@ function Editor({
         version: p.version,
         country: target,
         missingOnly: true,
-        shipping,
-        template: t?.id,
-        revision: t?.revision,
-        rows: p.rows.map((r) => ({ id: r.id, price: r.price })),
+        rows: p.rows.map((r) => ({ id: r.id, price: r.price, expectedShipping: r.shipping })),
       })),
     );
   }
@@ -304,19 +299,6 @@ function Editor({
                 <option value="percent">
                   {zh ? "按百分比调价（跨币种先换算）" : "Adjust by % after conversion"}
                 </option>
-              </select>
-            </label>
-            <label>
-              {zh ? "单件运费" : "Delivery per item"}
-              <select className={field} value={template} onChange={(e) => pick(e.target.value)}>
-                <option value="">
-                  {zh ? "国家默认" : "Country default"} · {settings[target].shipping} {unit}
-                </option>
-                {templates.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name} · {x.rates[target]} {unit}
-                  </option>
-                ))}
               </select>
             </label>
             {action === "percent" && (
@@ -411,9 +393,9 @@ function Editor({
                       <td className="text-left">{r.label || "—"}</td>
                       <td>{r.prices[from]}</td>
                       <td>{r.price || "—"}</td>
-                      <td>{shipping}</td>
+                      <td>{r.shipping || "—"}</td>
                       <td className="font-semibold text-emerald-900">
-                        {r.price ? total(r.price, shipping) : "—"}
+                        {r.price ? total(r.price, r.shipping) : "—"}
                       </td>
                     </tr>
                   ))}

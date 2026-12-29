@@ -57,3 +57,14 @@ test("delivery is explicit and included once per unit", () => {
   assert.ok(pricingIssue(quote(""), ["US"], [{}], true));
   for (const s of ["-1", "0.001", "1e4"]) assert.ok(!pricingSchema.safeParse(quote(s)).success);
 });
+test("tier boundaries use item price before shipping and apply per variant", () => {
+  const tiers = [{below:"200",shipping:"30"},{below:"500",shipping:"15"}];
+  const US = {enabled:true,shipping:"0",tiers};
+  const settings = settingsSchema.parse({ US });
+  const rows = [199.99,200,499.99,500,800].map(price => ({price,option1_value:String(price)}));
+  const {items} = workbookPricing(["US"],settings,rows).US;
+  assert.deepEqual(rows.map(r=>items[priceKey(r)].shipping),["30","15","15","0","0"]);
+  for (const bad of [[tiers[1],tiers[0]], [tiers[0],tiers[0]], [{below:"0",shipping:"2"}], [{below:"10",shipping:""}]]) {
+    assert.equal(settingsSchema.safeParse({US:{...US,tiers:bad}}).success,false);
+  }
+});

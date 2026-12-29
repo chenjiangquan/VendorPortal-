@@ -1,7 +1,6 @@
 "use client";
 
 import { MarketPricing } from "./MarketPricing";
-import { TemplatePicker } from "./DeliveryTemplates";
 import { currencies, enabledMarkets, priceKey, pricingIssue, total, type Pricing, type Settings } from "@/lib/market-pricing";
 import { useProductDraft } from "./useProductDraft";
 import { useRouter } from "next/navigation";
@@ -420,7 +419,6 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
       </Section>
 
       <Section title={t("product.pricingInventory")}>
-        {markets && !readOnly && <div className="md:col-span-2"><TemplatePicker prices={pricing} update={setQuotes} /></div>}
         {markets ? <MarketPricing settings={markets} prices={pricing} rows={marketRows} readOnly={readOnly}
           update={next => setQuotes(previous => {
             const copy = { ...previous };

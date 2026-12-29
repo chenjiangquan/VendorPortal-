@@ -4,9 +4,8 @@ import { after } from "next/server";
 import { requireVendorApi } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { marketSettings } from "@/lib/vendor-markets";
-import { enabledMarkets, type Pricing } from "@/lib/market-pricing";
 import { products, drainProducts } from "@/lib/product-jobs";
-import { amount, changeSchema, plan, type Template } from "@/lib/product-batch";
+import { changeSchema, plan } from "@/lib/product-batch";
 import { inventory } from "@/lib/vendor-inventory";
 import { getDefaultShopifyLocationId, shopifyGraphQL } from "@/lib/shopify";
 
@@ -29,43 +28,7 @@ const schema = z.discriminatedUnion("action", [
       .max(100),
   }),
   z.object({ action: z.literal("save"), changes: z.array(changeSchema).min(1).max(100) }),
-  z.object({ action: z.literal("delete"), id: z.uuid() }),
-  z.object({
-    action: z.literal("template"),
-    id: z.uuid().optional(),
-    revision: z.uuid().optional(),
-    name: z.string().trim().min(1).max(80),
-    rates: z.record(z.string(), amount),
-    apply: z.boolean(),
-    confirmed: z.string().optional(),
-  }),
 ]);
-async function templates(vendor: string) {
-  const db = createAdminClient();
-  const { data } = await db
-    .from("delivery_templates")
-    .select("id,name,rates,revision")
-    .eq("vendor_id", vendor)
-    .order("name")
-    .throwOnError();
-  return data as Template[];
-}
-async function linked(vendor: string) {
-  const out: { id: string; updated_at: string; market_pricing: Pricing }[] = [];
-  for (let i = 0; ; i += 500) {
-    const { data } = await createAdminClient()
-      .from("vendor_products")
-      .select("id,updated_at,market_pricing")
-      .eq("vendor_id", vendor)
-      .eq("status", "shopify_draft")
-      .not("market_pricing", "is", null)
-      .order("id")
-      .range(i, i + 499)
-      .throwOnError();
-    out.push(...data);
-    if (data.length < 500) return out;
-  }
-}
 export async function GET(req: Request) {
   const ctx = await requireVendorApi();
   if (ctx.error) return ctx.error;
@@ -95,15 +58,7 @@ export async function GET(req: Request) {
       .throwOnError();
     return Response.json(data.map((r) => r.state));
   }
-  const list = await templates(vendor);
-  if (list.length && new URL(req.url).searchParams.has("counts")) {
-    const all = await linked(vendor);
-    for (const t of list)
-      t.count = all.filter((p) =>
-        Object.values(p.market_pricing).some((m) => m.template === t.id && m.revision === t.revision),
-      ).length;
-  }
-  return Response.json(list);
+  return Response.json([]);
 }
 export async function POST(req: Request) {
   const ctx = await requireVendorApi();
@@ -114,11 +69,9 @@ export async function POST(req: Request) {
   const a = parsed.data,
     vendor = ctx.vendor.id,
     db = createAdminClient();
-  const [list, settings] = await Promise.all([templates(vendor), marketSettings(vendor)]);
-  const batch = crypto.randomUUID(),
-    enabled = enabledMarkets(settings);
+  const settings = await marketSettings(vendor);
+  const batch = crypto.randomUUID();
   const jobs = [];
-  let edit = null;
   try {
     if (a.action === "review") {
       const selected = await products(
@@ -154,99 +107,34 @@ export async function POST(req: Request) {
       await db.from("product_change_requests").insert(requests).throwOnError();
       return Response.json({ review: true });
     }
-    if (a.action === "delete") {
-      if (
-        (await linked(vendor)).some((p) =>
-          Object.values(p.market_pricing).some(
-            (m) => m.template === a.id && m.revision === list.find((t) => t.id === a.id)?.revision,
-          ),
-        )
-      )
-        return fail("Template in use / 模板使用中");
-      await db.from("delivery_templates").delete().eq("vendor_id", vendor).eq("id", a.id).throwOnError();
-      return Response.json({});
+    const selected = await products(vendor, a.action === "load" ? a.ids : a.changes.map((c) => c.id));
+    if (a.action === "load") {
+      const legacy = selected.some((p) => !p.market_pricing);
+      const currency = legacy
+        ? (await shopifyGraphQL<{ shop: { currencyCode: string } }>("query{shop{currencyCode}}")).shop
+            .currencyCode
+        : "";
+      const stock = await getDefaultShopifyLocationId()
+        .then((loc) => inventory(vendor, loc.locationId, a.ids))
+        .catch(() => []);
+      return Response.json({
+        selected,
+        settings,
+        currency,
+        stocks: Object.fromEntries(stock.map((r) => [r.id, r.stock])),
+      });
     }
-    if (a.action === "template") {
-      if (!Object.keys(a.rates).length || Object.keys(a.rates).some((k) => !enabled.includes(k)))
-        return fail("Check rates / 请检查运费");
-      const existing = list.find((t) => t.id === a.id);
-      if (!a.id) {
-        await db
-          .from("delivery_templates")
-          .insert({ vendor_id: vendor, name: a.name, rates: a.rates })
-          .throwOnError();
-        return Response.json({});
-      }
-      if (!existing || existing.revision !== a.revision) return fail();
-      const next = crypto.randomUUID();
-      edit = { id: a.id, revision: a.revision, name: a.name, rates: a.rates, next };
-      if (a.apply) {
-        const affected = (await linked(vendor)).filter((p) =>
-          Object.values(p.market_pricing).some((m) => m.template === a.id && m.revision === a.revision),
-        );
-        const snapshot = affected.map((p) => p.id + p.updated_at).join(",");
-        if (!a.confirmed && affected.length) return Response.json({ snapshot, count: affected.length });
-        if ((a.confirmed ?? "") !== snapshot) return fail();
-        for (let i = 0; i < affected.length; i += 60) {
-          const group = affected.slice(i, i + 60);
-          for (const p of await products(
-            vendor,
-            group.map((x) => x.id),
-          )) {
-            if (!group.some((x) => x.id === p.id && x.updated_at === p.updated_at)) return fail();
-            const markets: Pricing = p.market_pricing;
-            for (const [code, m] of Object.entries(markets)) {
-              if (m.template !== a.id || m.revision !== a.revision || !enabled.includes(code)) continue;
-              if (!a.rates[code]) return fail(code + " missing rate / 缺少运费");
-              for (const item of Object.values(m.items)) item.shipping = a.rates[code];
-              m.revision = next;
-              m.rate = a.rates[code];
-            }
-            jobs.push({
-              id: p.id,
-              batch,
-              kind: "template",
-              payload: { version: p.updated_at, patch: { markets }, variants: [], rows: [] },
-            });
-          }
-        }
-      }
-    } else {
-      const selected = await products(vendor, a.action === "load" ? a.ids : a.changes.map((c) => c.id));
-      if (a.action === "load") {
-        const legacy = selected.some((p) => !p.market_pricing);
-        const currency = legacy
-          ? (await shopifyGraphQL<{ shop: { currencyCode: string } }>("query{shop{currencyCode}}")).shop
-              .currencyCode
-          : "";
-        const stock = await getDefaultShopifyLocationId()
-          .then((loc) => inventory(vendor, loc.locationId, a.ids))
-          .catch(() => []);
-        return Response.json({
-          selected,
-          settings,
-          list,
-          currency,
-          stocks: Object.fromEntries(stock.map((r) => [r.id, r.stock])),
-        });
-      }
-      for (const c of a.changes) {
-        const p = selected.find((p) => p.id === c.id)!;
-        const payload = plan(
-          p,
-          c,
-          settings,
-          list.find((t) => t.id === c.template),
-        );
-        jobs.push({
-          id: c.id,
-          batch,
-          kind: c.pause === undefined ? "edit" : c.pause ? "pause" : "resume",
-          payload: { ...payload, version: c.version, rows: c.rows },
-        });
-      }
+    for (const c of a.changes) {
+      const p = selected.find((p) => p.id === c.id)!;
+      const payload = plan(p, c, settings);
+      jobs.push({
+        id: c.id,
+        batch,
+        kind: c.pause === undefined ? "edit" : c.pause ? "pause" : "resume",
+        payload: { ...payload, version: c.version, rows: c.rows },
+      });
     }
-    await db.rpc("queue_products", { factory: vendor, jobs, edit }).throwOnError();
+    await db.rpc("queue_products", { factory: vendor, jobs, edit: null }).throwOnError();
     if (jobs.length)
       after(async () => {
         await drainProducts();
