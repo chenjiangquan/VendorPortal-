@@ -24,7 +24,15 @@ type Data = {
   stocks: Record<string, number | null>;
 };
 type Grid = Record<string, Record<string, string>>;
-export function BatchEditor({ ids, returnTo }: { ids: string[]; returnTo: string }) {
+export function BatchEditor({
+  ids,
+  returnTo,
+  quote,
+}: {
+  ids: string[];
+  returnTo: string;
+  quote?: { target: string; settings: Settings };
+}) {
   const [data, set] = useState<Data>();
   const router = useRouter();
   const leaving = useRef(false);
@@ -37,7 +45,20 @@ export function BatchEditor({ ids, returnTo }: { ids: string[]; returnTo: string
   const zh = useI18n().language === "zh";
   useEffect(() => {
     let active = true;
-    send({ action: "load", ids })
+    const request = quote
+      ? fetch("/api/vendor/markets/quotes?target=" + quote.target, { cache: "no-store" }).then(
+          async (res) => {
+            if (!res.ok) throw Error(zh ? "加载报价失败" : "Could not load quotes");
+            return {
+              selected: (await res.json()).products,
+              settings: quote.settings,
+              stocks: {},
+              currency: "",
+            };
+          },
+        )
+      : send({ action: "load", ids });
+    request
       .then((result) => {
         if (active) set(result);
       })
@@ -70,17 +91,28 @@ export function BatchEditor({ ids, returnTo }: { ids: string[]; returnTo: string
           className={control}
           disabled={busy}
           onClick={cancel}
-          aria-label={zh ? "返回产品" : "Back to products"}
+          aria-label={
+            quote ? (zh ? "返回国家和运费" : "Back to markets") : zh ? "返回产品" : "Back to products"
+          }
         >
           <ArrowLeft size={16} />
         </button>
         <h1 className="font-semibold">
-          {zh ? "批量编辑" : "Bulk edit"} · {ids.length} {zh ? "件产品" : "products"}
+          {quote
+            ? (zh ? "补充报价" : "Add quotes") + " · " + quote.target + " " + currencies[quote.target]
+            : zh
+              ? "批量编辑"
+              : "Bulk edit"}{" "}
+          · {data?.selected.length ?? ids.length} {zh ? "件产品" : "products"}
         </h1>
         {dirty && <span className="text-xs text-amber-800">{zh ? "未保存" : "Unsaved"}</span>}
       </header>
       {data ? (
-        <Sheet data={data} mark={mark} finish={close} busy={busy} wait={wait} />
+        data.selected.length ? (
+          <Sheet target={quote?.target} data={data} mark={mark} finish={close} busy={busy} wait={wait} />
+        ) : (
+          <p className="p-4">{zh ? "没有待补充的报价" : "No missing quotes"}</p>
+        )
       ) : (
         <p className="p-4">{zh ? "加载中…" : "Loading…"}</p>
       )}
@@ -88,12 +120,14 @@ export function BatchEditor({ ids, returnTo }: { ids: string[]; returnTo: string
   );
 }
 function Sheet({
+  target,
   data,
   mark,
   finish,
   busy,
   wait,
 }: {
+  target?: string;
   data: Data;
   mark: (d: boolean) => void;
   finish: (b: string) => void;
@@ -112,6 +146,16 @@ function Sheet({
     redo = useRef<Grid[]>([]);
   function set(next: Grid) {
     fail("");
+    if (target)
+      check((prev) => {
+        const ids = new Set(prev);
+        for (const p of filtered)
+          if (
+            lines(p).some((r) => next[r.id]?.[quoteKey] && next[r.id]?.[quoteKey] !== grid[r.id]?.[quoteKey])
+          )
+            ids.add(p.id);
+        return [...ids];
+      });
     undo.current.push(grid);
     if (undo.current.length > 60) undo.current.shift();
     redo.current = [];
@@ -125,7 +169,21 @@ function Sheet({
     fail("");
   }
   const [error, fail] = useState("");
-  const markets = managed ? codes : legacy ? [""] : [];
+  const sources = target
+    ? Object.keys(currencies)
+        .filter((k) => selected.some((p) => p.market_pricing?.[k]))
+        .sort(
+          (a, b) =>
+            Number(currencies[b] === currencies[target]) - Number(currencies[a] === currencies[target]),
+        )
+    : [];
+  const markets = target ? [...sources, target] : managed ? codes : legacy ? [""] : [];
+  const [query, search] = useState("");
+  const [checked, check] = useState<string[]>([]);
+  const filtered = target
+    ? selected.filter((p) => p.title.toLowerCase().includes(query.trim().toLowerCase()))
+    : selected;
+  const quoteKey = target + ":price";
   const labels = {
     price: zh ? "售价" : "Price",
     compare: zh ? "折扣前价格" : "Compare at",
@@ -146,21 +204,22 @@ function Sheet({
           .find((part) => part.type === "currency")?.value ?? currency)
       : "";
     for (const field of fields) {
+      if (target && field !== "price" && (code !== target || field === "compare")) continue;
       const k = code + ":" + field;
       titles[k] = [code && names.of(code), labels[field], currency].filter(Boolean).join(" ");
       symbols[k] = symbol;
     }
   }
-  titles.stock = labels.stock;
+  if (!target) titles.stock = labels.stock;
   titles.sku = "SKU";
   const [shown, show] = useState(() =>
-    Object.keys(titles).filter(
-      (k) => k === "stock" || k.startsWith(markets[0] + ":") || k === markets[1] + ":price",
+    Object.keys(titles).filter((k) =>
+      target ? k !== "sku" : k === "stock" || k.startsWith(markets[0] + ":") || k === markets[1] + ":price",
     ),
   );
   const visible = Object.keys(titles).filter((k) => shown.includes(k));
-  const columns = visible.filter((k) => !k.endsWith(":total"));
-  const rows = selected.flatMap((p) =>
+  const columns = visible.filter((k) => (target ? k === quoteKey : !k.endsWith(":total")));
+  const rows = filtered.flatMap((p) =>
     lines(p).map((row) => {
       const old: Record<string, string> = { sku: row.sku ?? "", stock: String(stocks[row.id] ?? "") };
       const values: Record<string, string> = {
@@ -176,7 +235,7 @@ function Sheet({
         old[compare] = managed ? (item?.compare ?? "") : String(row.compare_at_price ?? "");
         values[price] = grid[row.id]?.[price] ?? old[price];
         values[compare] = grid[row.id]?.[compare] ?? old[compare];
-        if (code) {
+        if (code && (!target || code === target)) {
           old[shipping] = item?.shipping ?? shippingFor(settings[code], values[price]);
           values[shipping] = grid[row.id]?.[shipping] ?? old[shipping];
           values[code + ":total"] = delivered({ price: values[price], shipping: values[shipping] });
@@ -195,7 +254,7 @@ function Sheet({
   const pricingDirty = rows.some((r) =>
     Object.keys(grid[r.row.id] ?? {}).some((k) => k !== "sku" && r.values[k] !== r.old[k]),
   );
-  const dirty = skuDirty || pricingDirty;
+  const dirty = target ? Object.values(grid).some((r) => !!r[quoteKey]) : skuDirty || pricingDirty;
   const locked = (k: string, id: string) =>
     (k === "stock" && stocks[id] == null) || (k === "sku" ? pricingDirty : skuDirty);
   useEffect(() => mark(dirty), [mark, dirty]);
@@ -271,7 +330,7 @@ function Sheet({
     set(next);
   }
   const [quick, open] = useState(false);
-  const [to, destination] = useState(markets[1] ?? markets[0]);
+  const [to, destination] = useState(target ?? markets[1] ?? markets[0]);
   const [source, choose] = useState(markets[0]);
   const [mode, method] = useState(markets.length > 1 ? "auto" : "manual");
   const [amount, fill] = useState("");
@@ -293,6 +352,7 @@ function Sheet({
       const start = multi ? top : 0,
         end = multi ? bottom : rows.length - 1;
       for (let i = start; i <= end; i++) {
+        if (target && checked.length && !checked.includes(rows[i].p.id)) continue;
         const value =
           mode === "manual"
             ? amount
@@ -324,6 +384,21 @@ function Sheet({
     const out: Change[] = [];
     for (const p of selected) {
       const c: Change = { id: p.id, version: p.updated_at, rows: [] };
+      if (target) {
+        if (!checked.includes(p.id)) continue;
+        c.country = target;
+        c.missingOnly = true;
+        c.rows = lines(p).map((r) => {
+          const price = grid[r.id]?.[quoteKey] ?? "";
+          if (!price || Number(price) <= 0)
+            throw Error(p.title + (zh ? "：请补全所有规格售价" : ": Complete all prices"));
+          return { id: r.id, price, expectedShipping: shippingFor(settings[target], price) };
+        });
+        if (!changeSchema.safeParse(c).success) throw Error(zh ? "请检查售价" : "Check prices");
+        plan(p, c, settings);
+        out.push(c);
+        continue;
+      }
       const productRows = rows.filter((r) => r.p.id === p.id);
       for (const { row, values, old } of productRows) {
         const line: Change["rows"][number] = { id: row.id };
@@ -391,7 +466,22 @@ function Sheet({
         finish("");
         return;
       }
+      if (target && checked.length > 100)
+        throw Error(zh ? "每次最多保存 100 件商品" : "Save up to 100 products at a time");
       const payload = changes();
+      if (
+        target &&
+        !confirm(
+          (zh
+            ? "确认同步已勾选商品的报价？未勾选的修改不会保存。"
+            : "Sync selected quotes? Unchecked edits will be discarded.") +
+            " " +
+            names.of(target) +
+            " · " +
+            payload.length,
+        )
+      )
+        return;
       const hidden = Object.keys(titles).filter(
         (k) =>
           !shown.includes(k) &&
@@ -422,6 +512,18 @@ function Sheet({
             {zh ? "快速定价" : "Quick pricing"}
           </button>
         )}
+        {target && (
+          <input
+            className={control + " min-w-0"}
+            type="search"
+            placeholder={zh ? "搜索产品" : "Search products"}
+            value={query}
+            onChange={(e) => {
+              search(e.target.value);
+              span(undefined);
+            }}
+          />
+        )}
         <div className="ml-auto flex items-center gap-2">
           <button
             className={control}
@@ -442,13 +544,15 @@ function Sheet({
           <SheetColumns
             options={titles}
             visible={shown}
+            locked={target ? quoteKey : undefined}
             toggle={(k) => {
               span(undefined);
               show(shown.includes(k) ? shown.filter((x) => x !== k) : [...shown, k]);
             }}
           />
-          <button className={primary} disabled={!dirty} onClick={save}>
+          <button className={primary} disabled={!dirty || (!!target && !checked.length)} onClick={save}>
             {skuDirty ? (zh ? "提交审核" : "Submit for review") : zh ? "保存" : "Save"}
+            {target && " (" + checked.length + ")"}
           </button>
         </div>
       </div>
@@ -458,6 +562,7 @@ function Sheet({
             {zh ? "目标售价" : "Target"}{" "}
             <select
               className={control}
+              disabled={!!target}
               value={to}
               onChange={(e) => {
                 destination(e.target.value);
@@ -517,11 +622,11 @@ function Sheet({
             </label>
           )}
           <button disabled={skuDirty} className={primary} onClick={apply}>
-            {zh ? "填入" : "Fill"} {multi ? bottom - top + 1 : rows.length} {zh ? "行" : "rows"}
+            {zh ? "填入" : "Fill"} {target && checked.length ? rows.filter((r,i)=>checked.includes(r.p.id)&&(!multi||(i>=top&&i<=bottom))).length : multi ? bottom - top + 1 : rows.length} {zh ? "行" : "rows"}
           </button>
         </div>
       )}
-      {shown.includes("sku") && (
+      {!target && shown.includes("sku") && (
         <p className="px-4 py-2 text-xs text-slate-600">
           {zh
             ? "SKU 修改需单独提交审核，价格和库存请分开保存。"
@@ -533,13 +638,28 @@ function Sheet({
           <thead className="sticky top-0 z-20 bg-panel text-xs">
             <tr>
               <th className="sticky left-0 bg-panel p-3 w-40 md:w-80">
+                {target && (
+                  <input
+                    type="checkbox"
+                    className="mr-2"
+                    aria-label={zh ? "选择当前结果" : "Select results"}
+                    checked={!!filtered.length && filtered.every((p) => checked.includes(p.id))}
+                    onChange={(e) =>
+                      check(
+                        e.target.checked
+                          ? [...new Set([...checked, ...filtered.map((p) => p.id)])].slice(0, 100)
+                          : checked.filter((id) => !filtered.some((p) => p.id === id)),
+                      )
+                    }
+                  />
+                )}
                 {zh ? "产品 / 规格" : "Product / variant"}
               </th>
               {visible.map((k) => (
                 <th key={k} className="w-48 min-w-48 max-w-48 p-3 text-right">
                   {titles[k]}
                 </th>
-              ))}{" "}
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -548,6 +668,16 @@ function Sheet({
                 <td className="sticky left-0 z-10 w-40 min-w-40 max-w-40 bg-white px-3 py-2 group-hover:bg-slate-50 md:w-80 md:min-w-80 md:max-w-xs">
                   {lines(p)[0].id === row.id && (
                     <div className="flex items-center gap-2 font-medium">
+                      {target && (
+                        <input
+                          type="checkbox"
+                          aria-label={p.title}
+                          checked={checked.includes(p.id)}
+                          onChange={(e) =>
+                            check(e.target.checked ? [...checked, p.id] : checked.filter((id) => id !== p.id))
+                          }
+                        />
+                      )}
                       <Package size={15} className="shrink-0 text-slate-500" />
                       <span className="min-w-0 break-words max-md:text-xs" title={p.title}>
                         {p.title}
@@ -557,7 +687,7 @@ function Sheet({
                   <div className="break-words text-xs text-slate-700 md:pl-6" title={name}>
                     {[row.option1_value, row.option2_value, row.option3_value].filter(Boolean).join(" / ")}
                   </div>
-                </td>{" "}
+                </td>
                 {visible.map((k) => {
                   const j = columns.indexOf(k);
                   if (j < 0)
@@ -566,7 +696,7 @@ function Sheet({
                         key={k}
                         className="min-w-36 bg-emerald-50/50 p-3 text-right font-medium text-emerald-900"
                       >
-                        {v[k] ? symbols[k] + v[k] : "—"}
+                        {v[k] ? (symbols[k] ?? "") + v[k] : "—"}
                       </td>
                     );
                   return (

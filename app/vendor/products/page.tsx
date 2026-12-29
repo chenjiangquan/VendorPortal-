@@ -15,7 +15,7 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   const reviewFilter = "status.eq.submitted,product_change_requests.not.is.null";
   const countOnly = { count: "exact", head: true } as const;
   const countRows = { count: "exact" } as const;
-  let query = supabase.from("vendor_products").select("id,title,price,sku,category,vendor_paused,product_type,shopify_product_id,stock,status,created_at,has_variants,product_variants(price),product_change_requests(request_type,status)",
+  let query = supabase.from("vendor_products").select("id,title,price,sku,category,vendor_paused,product_type,shopify_product_id,stock,status,created_at,has_variants,product_variants(price,stock),product_change_requests(request_type,status)",
     activeStatus === "draft" || activeStatus === "submitted" ? countRows : {}).eq("vendor_id", vendor.id).order(safeSort, { ascending: safeDirection === "asc" });
   if (activeStatus === "active" || activeStatus === "submitted") query = query.neq("status", "archived");
   // The embedded relation below only contains pending change requests.
@@ -38,12 +38,17 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
     submitted: (pending ?? result).count ?? 0
   };
   const products = [
-    ...(result.data ?? []),
+    ...(result.data ?? []).map(product => ({
+      ...product,
+      stock: product.has_variants && product.product_variants.length
+        ? product.product_variants.reduce((sum, variant) => sum + Number(variant.stock ?? 0), 0)
+        : product.stock
+    })),
     ...(drafts?.data ?? []).map(row => ({
       ...row, status: "draft", price: row.price ? Number(row.price) : null, stock: Number(row.stock)
     }))
   ];
-  if (drafts.data?.length) {
+  if (drafts.data?.length || safeSort === "stock") {
     const key = safeSort as "title" | "created_at" | "price" | "stock" | "status";
     products.sort((a,b) => (safeDirection === "asc" ? 1 : -1) *
       String(a[key] ?? "").localeCompare(String(b[key] ?? ""), undefined, { numeric: true }));

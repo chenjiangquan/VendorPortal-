@@ -5,7 +5,6 @@ import { marketSettings } from "@/lib/vendor-markets";
 import { enabledMarkets } from "@/lib/market-pricing";
 import { LanguageProvider } from "@/lib/i18n";
 import { BatchEditor } from "@/components/products/BatchEditor";
-import { QuoteSheet } from "@/components/products/QuickPricing";
 
 export default async function BulkPage({
   searchParams,
@@ -19,7 +18,7 @@ export default async function BulkPage({
     if (!enabledMarkets(settings).includes(country)) redirect("/vendor/markets");
     return (
       <LanguageProvider>
-        <QuoteSheet target={country} settings={settings} />
+        <BatchEditor key={country} ids={[]} returnTo="/vendor/markets" quote={{ target: country, settings }} />
       </LanguageProvider>
     );
   }

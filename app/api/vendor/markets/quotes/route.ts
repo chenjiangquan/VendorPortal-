@@ -1,6 +1,6 @@
 import { requireVendorApi } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { availableCountries, priceKey, type Pricing } from "@/lib/market-pricing";
+import { availableCountries, type Pricing } from "@/lib/market-pricing";
 
 export async function GET(req: Request) {
   const ctx = await requireVendorApi();
@@ -16,7 +16,7 @@ export async function GET(req: Request) {
     const { data } = await db
       .from("vendor_products")
       .select(
-        "id,title,updated_at,market_pricing,has_variants,product_variants(id,option1_value,option2_value,option3_value),product_change_requests(status)",
+        "id,title,updated_at,market_pricing,vendor_paused,has_variants,sku,stock,price,compare_at_price,product_variants(id,option1_value,option2_value,option3_value,sku,stock,price,compare_at_price),product_change_requests(status)",
       )
       .eq("vendor_id", ctx.vendor.id)
       .eq("status", "shopify_draft")
@@ -35,19 +35,7 @@ export async function GET(req: Request) {
       total++;
       for (const code of Object.keys(markets)) counts[code] = (counts[code] ?? 0) + 1;
       if (!target || markets[target]) continue;
-      const rows = (
-        p.has_variants
-          ? p.product_variants
-          : [{ id: p.id, option1_value: null, option2_value: null, option3_value: null }]
-      ).map((r) => {
-        const key = priceKey(r);
-        return {
-          id: r.id,
-          label: [r.option1_value, r.option2_value, r.option3_value].filter(Boolean).join(" / "),
-          prices: Object.fromEntries(Object.entries(markets).map(([code, m]) => [code, m.items[key]?.price])),
-        };
-      });
-      products.push({ id: p.id, title: p.title, version: p.updated_at, rows });
+      products.push(p);
     }
     if (data.length < 200) break;
   }
