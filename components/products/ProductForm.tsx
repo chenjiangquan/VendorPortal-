@@ -73,12 +73,16 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
   const productType = useMemo(() => inferProductType(title, category), [title, category]);
 
   const temporary = productImages.some(image => image.is_temporary);
-  const snapshot = JSON.stringify({
+  const fields = {
     ...(markets && { market_pricing: pricing }),
     title, overview: overviewText, details: [...details, ...specs], ...selection, sku, price: mainPrice,
     compare_at_price: mainCompareAtPrice, stock: mainStock, has_variants: hasVariants,
-    options, product_variants: variants, product_images: productImages.filter(image => !image.is_temporary)
-  });
+    options, product_variants: variants
+  };
+  const initialFields = useRef(JSON.stringify(fields));
+  const imagesChanged = isChangeRequest && JSON.stringify(initialImages) !== JSON.stringify(productImages);
+  const imagesOnly = imagesChanged && initialFields.current === JSON.stringify(fields);
+  const snapshot = JSON.stringify({ ...fields, product_images: productImages.filter(image => !image.is_temporary) });
   const draft = useProductDraft(snapshot, revision, mode === "create", saving || uploading, temporary);
   const status: Record<string, string> = zh
     ? { dirty:"尚未保存", saving:"自动保存中…", restored:"已恢复云端草稿", saved:"草稿已自动保存", failed:"自动保存失败，请重试", conflict:"草稿已更改，请刷新页面" }
@@ -144,7 +148,12 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
     try {
       const submit = submitter?.getAttribute("value") === "submit";
       if (title.trim().length < 3 && !submit) { toast.error(translateClientError(issues[0], t)); return; }
-      if (submit || isChangeRequest) {
+      if (imagesChanged && !imageCount) { toast.error(t("error.productImageRequired")); return; }
+      if (markets && imagesChanged && !imagesOnly) {
+        toast.error(zh ? "分国定价商品请单独提交图片修改，先还原其他字段。" : "For country pricing, revert other edits and submit images separately.");
+        return;
+      }
+      if (!imagesOnly && (submit || isChangeRequest)) {
         setChecked(true);
         if (issues.length) {
           toast.error(translateClientError(issues[0], t));
@@ -159,7 +168,7 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
 
   async function save(formData: FormData, submit: boolean) {
     const compareAtPriceError = validateCompareAtPrice(hasVariants, mainPrice, mainCompareAtPrice, variants);
-    if (compareAtPriceError) {
+    if (!imagesOnly && compareAtPriceError) {
       toast.error(translateClientError(compareAtPriceError, t));
       return;
     }
@@ -194,7 +203,8 @@ export function ProductForm({ product, mode = "create", readOnly = false, vendor
           product_id: product.id,
           request_type: "edit",
           reason: null,
-          proposed_data: payload
+          original_image_ids: initialImages.map(image => image.id),
+          proposed_data: imagesOnly ? { imagesOnly: true, product_images: payload.product_images } : payload
         })
       }, "Update request could not be submitted. Please check your connection and try again.");
       if (!res?.ok) {

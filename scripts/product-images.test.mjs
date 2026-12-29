@@ -2,11 +2,53 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { matchPhoto } from "../lib/shopify-photo-match.ts";
 import { removeUnusedPhotos } from "../lib/remove-unused-photos.ts";
+import { syncGallery } from "../lib/product-media.ts";
 
 const name = crypto.randomUUID() + ".jpg";
 const path = "owner/pending/" + name;
 const url = "https://cdn.shopify.com/products/" + name + "?v=1";
 const photo = { status: "READY", createdAt: new Date(0).toISOString(), image: { url } };
+
+test("replace only after CDN verification and ordering; retry reuses the uploaded image", async t => {
+  const original = {id:"old",url:url.replace(".jpg",".jpeg")};
+  const added = {id:"new",url:"https://storage.example/" + crypto.randomUUID() + ".jpg",storage_path:"pending/test"};
+  const cdn = added.url.replace("storage.example","cdn.shopify.com");
+  let nodes = [{...photo,id:"old"}, {...photo,id:"unmanaged",image:{url:"https://cdn.shopify.com/other.jpg"}}];
+  let readable = false, reorderFails = true, uploads = 0, detached = 0;
+  t.mock.method(globalThis,"fetch",async () => new Response(null,{
+    status:readable ? 200 : 404, headers:{"content-type":"image/jpeg"}
+  }));
+  async function graph(query, variables) {
+    if (query.includes("media(first:")) return {product:{media:{nodes:[...nodes],pageInfo:{hasNextPage:false}}}};
+    if (query.includes("productUpdate")) {
+      uploads++;
+      nodes.push({...photo,id:"new",image:{url:cdn}});
+      return {productUpdate:{userErrors:[]}};
+    }
+    if (query.includes("productReorderMedia")) {
+      if (reorderFails) throw Error("ordering failed");
+      nodes.unshift(nodes.pop());
+      return {productReorderMedia:{userErrors:[]}};
+    }
+    assert.equal(nodes[0].id,"new");
+    assert.deepEqual(variables.files,[{id:"old",referencesToRemove:["product"]}]);
+    detached++;
+    nodes = nodes.filter(n=>n.id!=="old");
+    return {fileUpdate:{userErrors:[]}};
+  }
+  const run = () => syncGallery(graph,"product",[original],[added]);
+  await assert.rejects(run(),/CDN/);
+  readable = true;
+  await assert.rejects(run(),/ordering failed/);
+  assert.equal(detached,0);
+  reorderFails = false;
+  assert.deepEqual(await run(),[cdn]);
+  await run();
+  assert.equal(uploads,1);
+  assert.equal(detached,1);
+  assert.deepEqual(nodes.map(n=>n.id),["new","unmanaged"]);
+  await assert.rejects(syncGallery(graph,"product",[added],[]),/at least one/);
+});
 
 test("requires a unique ready, mature Shopify image for this vendor regardless of order", () => {
   const match = media => matchPhoto(path, "owner", media, 1000);

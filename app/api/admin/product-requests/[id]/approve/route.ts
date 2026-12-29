@@ -1,4 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { drainProducts } from "@/lib/product-jobs";
+export const maxDuration = 60;
 import { requireAdminApi } from "@/lib/permissions";
 import { approveDeleteRequest, approveEditRequest } from "@/lib/product-request-actions";
 import { ShopifyDraftCreationError } from "@/lib/shopify";
@@ -13,9 +15,11 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
 
   try {
     const result = request.request_type === "edit" ? await approveEditRequest(ctx, id) : await approveDeleteRequest(ctx, id);
+    const queued = "imagesQueued" in result && result.imagesQueued;
+    if (queued) after(async () => { await drainProducts(id); });
     return NextResponse.json({
       ...result,
-      message: request.request_type === "edit" ? "Product update approved and Shopify draft updated." : "Delete request approved. Product archived.",
+      message: queued ? "Approved. Image sync queued." : request.request_type === "edit" ? "Product update approved and Shopify draft updated." : "Delete request approved. Product archived.",
       warning: request.request_type === "delete" && "notFound" in result && result.notFound ? "1 product not found but still deleted." : "warning" in result ? result.warning : undefined
     });
   } catch (error) {

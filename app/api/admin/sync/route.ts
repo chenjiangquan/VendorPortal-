@@ -50,7 +50,7 @@ export async function POST(req: Request) {
       .throwOnError();
     if (
       newer.length ||
-      (!["audit", "create"].includes(j.kind) && j.payload.version !== (j.vendor_products as any)?.updated_at)
+      (!["audit", "create", "images"].includes(j.kind) && j.payload.version !== (j.vendor_products as any)?.updated_at)
     )
       continue;
     const { data: updated } = await db

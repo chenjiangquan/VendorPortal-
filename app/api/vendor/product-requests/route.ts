@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireVendorApi } from "@/lib/permissions";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { furnitureIssue, normaliseDescriptionData } from "@/lib/product-description";
 import { inferProductType } from "@/lib/product-type";
 
@@ -43,11 +44,27 @@ export async function POST(request: Request) {
   if (existing) return NextResponse.json({ error: `A pending ${requestType} request already exists for this product.` }, { status: 400 });
 
   const incomingProposedData = body.proposed_data ?? {};
-  if (requestType === "edit") {
+  const imagesOnly = requestType === "edit" && incomingProposedData.imagesOnly === true;
+  if (requestType === "edit" && incomingProposedData.product_images) {
+    const { data: syncing, error } = await createAdminClient().from("product_jobs").select("id")
+      .eq("vendor_id", ctx.vendor.id).eq("product_id", productId).eq("kind", "images")
+      .in("state", ["queued", "running"]).maybeSingle();
+    if (error || syncing) return NextResponse.json({
+      error: "Please refresh the product after image sync completes. / 请在图片同步完成后刷新产品页面。"
+    }, { status: 409 });
+    const current = [...product.product_images].sort((a,b) => a.position - b.position).map(p => p.id);
+    if (body.original_image_ids && JSON.stringify(body.original_image_ids) !== JSON.stringify(current))
+      return NextResponse.json({ error: "Product images changed. Refresh before editing. / 图片已更改，请刷新后再编辑。" }, { status: 409 });
+  }
+  if (imagesOnly && (!Array.isArray(incomingProposedData.product_images) || !incomingProposedData.product_images.length))
+    return NextResponse.json({ error: "Please add at least one product image." }, { status: 400 });
+  if (requestType === "edit" && !imagesOnly) {
     const error = furnitureIssue(normaliseDescriptionData(incomingProposedData.description_data).details);
     if (error) return NextResponse.json({ error }, { status: 400 });
   }
-  const proposedData = requestType === "edit"
+  const proposedData = imagesOnly
+    ? { imagesOnly: true, product_images: incomingProposedData.product_images }
+    : requestType === "edit"
     ? {
       ...incomingProposedData,
       product_type: incomingProposedData.product_type || inferProductType(incomingProposedData.title ?? product.title, incomingProposedData.category ?? product.category),

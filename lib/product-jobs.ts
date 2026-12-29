@@ -1,4 +1,5 @@
 import { createAdminClient } from "./supabase/admin";
+import { runImageJob, type ImagePlan } from "./product-media-job";
 import { inventory } from "./vendor-inventory";
 import { getDefaultShopifyLocationId, setInventoryQuantity, shopifyGraphQL as graph } from "./shopify";
 import { inspectProduct, syncDraftMarkets } from "./market-sync";
@@ -36,7 +37,7 @@ type Job = {
   id: string;
   vendor_id: string;
   product_id: string;
-  kind: string;
+  kind: "create" | "audit" | "pause" | "resume" | "edit" | "template";
   attempts: number;
   payload: { version: string; patch: Patch; variants: Patch[]; rows: Change["rows"]; started?: boolean };
 };
@@ -45,10 +46,10 @@ type Fixed = {
   price: { amount: string; currencyCode: string };
   compareAtPrice: { amount: string } | null;
 };
-async function execute(job: Job) {
+type ImageJob = Omit<Job,"kind"|"payload"> & {kind:"images";payload:ImagePlan};
+async function execute(job: Job | ImageJob) {
   const db = createAdminClient(),
-    audit = job.kind === "audit",
-    payload = job.payload;
+    audit = job.kind === "audit";
   await db
     .from("vendors")
     .select("id")
@@ -56,6 +57,13 @@ async function execute(job: Job) {
     .eq("status", "active")
     .single()
     .throwOnError();
+  if (job.kind === "images") {
+    await runImageJob(job);
+    await db.from("product_jobs").update({state:"done",detail:null,payload:{}})
+      .eq("id",job.id).eq("attempts",job.attempts).throwOnError();
+    return;
+  }
+  const payload = job.payload;
   if (job.kind === "create") {
     // A timed-out create may already exist remotely. Never repeat productCreate.
     const { data: source } = await db
@@ -266,16 +274,18 @@ async function execute(job: Job) {
     .throwOnError();
 }
 
-export async function drainProducts() {
+export async function drainProducts(imageRequest?: string) {
   const db = createAdminClient(),
     start = Date.now();
   let processed = 0;
   while (Date.now() - start < 39000 && processed < 20) {
-    const { data: next } = await db
+    const query = db
       .from("product_jobs")
       .select("id,attempts")
       .in("state", ["queued", "running"])
-      .lte("due", new Date().toISOString())
+      .lte("due", new Date().toISOString());
+    if (imageRequest) query.eq("id",imageRequest).eq("kind","images");
+    const {data:next}=await query
       .order("due")
       .limit(1)
       .maybeSingle()
@@ -314,7 +324,7 @@ export async function drainProducts() {
     }
     processed++;
   }
-  await notifyFailures();
+  if (!imageRequest) await notifyFailures();
   return processed;
 }
 

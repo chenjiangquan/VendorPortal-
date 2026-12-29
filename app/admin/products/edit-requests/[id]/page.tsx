@@ -21,7 +21,9 @@ export default async function AdminEditRequestDetailPage({ params }: { params: P
     .single();
   if (!request) notFound();
   const product = request.vendor_products;
-  const proposed = request.proposed_data ?? {};
+  const proposed = request.proposed_data?.imagesOnly
+    ? { ...product, variants: product.product_variants, product_images: request.proposed_data.product_images }
+    : request.proposed_data ?? {};
   const currentDescription = normaliseDescriptionData(product?.description_data);
   const proposedDescription = normaliseDescriptionData(proposed.description_data);
   const diff = getProductChangeDiff(product ?? {}, proposed as Record<string, any>);

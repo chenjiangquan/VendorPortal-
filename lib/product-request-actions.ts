@@ -2,6 +2,8 @@ import { buildDescriptionHtml,normaliseDescriptionData,normaliseOverviewLines } 
 import { archiveShopifyProduct, updateShopifyDraftProduct,shopifyGraphQL } from "@/lib/shopify";
 import {inspectProduct} from "@/lib/market-sync";
 import {z} from "zod";
+import { planImages, saveImages } from "./product-media-job";
+import { createAdminClient } from "./supabase/admin";
 
 const PRODUCT_FIELDS = [
   "title",
@@ -38,18 +40,31 @@ export async function approveEditRequest(ctx: any, requestId: string) {
   if (!request) throw new Error("Pending edit request not found.");
 
   const proposed = request.proposed_data ?? {};
-  const shopifyResult = proposed.batchContent ? await applyContent(ctx,request) : await applyFullEdit(ctx,request);
+  const plan = proposed.batchContent ? null : await planImages(request);
+  const shopifyResult = proposed.batchContent ? await applyContent(ctx,request)
+    : proposed.imagesOnly ? {} : await applyFullEdit(ctx,request);
+  const db = createAdminClient();
+  if (plan?.gid) {
+    // The worker checks the approval before touching Shopify, even on a cron retry.
+    await db.from("product_jobs").insert({
+      id:request.id, product_id:request.product_id, vendor_id:request.vendor_id, kind:"images",
+      payload:plan
+    }).throwOnError();
+  } else if (plan) {
+    await saveImages(request.product_id,request.vendor_id,plan,plan.wanted.map(p=>p.url));
+  }
   const { error: requestError } = await ctx.supabase
     .from("product_change_requests")
     .update({ status: "approved", reviewed_by: ctx.profile.id, reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq("id", request.id);
+    .eq("id", request.id).eq("status","pending").select("id").single();
+  if (requestError && plan?.gid) await db.from("product_jobs").delete().eq("id",request.id).eq("state","queued");
   if (requestError) throw new Error(requestError.message);
   await ctx.supabase.from("activity_logs").insert({
     user_id: ctx.profile.id, vendor_id: request.vendor_id, action: "product_update_request_approved",
     entity_type: "product_change_requests", entity_id: request.id,
     metadata: { product_id: request.product_id, shopify_result: shopifyResult }
   });
-  return shopifyResult;
+  return { ...shopifyResult, imagesQueued: !!plan?.gid };
 }
 
 async function applyContent(ctx:any,request:any){
@@ -83,6 +98,8 @@ async function applyContent(ctx:any,request:any){
 }
 
 async function applyFullEdit(ctx:any,request:any){
+  if (request.vendor_products.market_pricing)
+    throw Error("Submit image changes separately from other changes for country-priced products.");
   const proposed=request.proposed_data;
   const productPatch = Object.fromEntries(PRODUCT_FIELDS.filter((field) => field in proposed).map((field) => [field, proposed[field]]));
   if (proposed.description_data) {
@@ -111,27 +128,6 @@ async function applyFullEdit(ctx:any,request:any){
       if (insertError) throw new Error(insertError.message);
     }
   }
-
-  if ("product_images" in proposed) {
-    const images = Array.isArray(proposed.product_images) ? proposed.product_images : [];
-    const { error: deleteImagesError } = await ctx.supabase.from("product_images").delete().eq("product_id", request.product_id);
-    if (deleteImagesError) throw new Error(deleteImagesError.message);
-    const activeImages = images.filter((image: Record<string, unknown>) => image?.url && image.action !== "remove");
-    if (activeImages.length) {
-      const { error: insertImagesError } = await ctx.supabase.from("product_images").insert(
-        activeImages.map((image: Record<string, unknown>, index: number) => ({
-          product_id: request.product_id,
-          vendor_id: request.vendor_id,
-          url: image.url,
-          storage_path: image.storage_path ?? null,
-          alt_text: image.alt_text ?? "",
-          position: Number(image.position ?? index)
-        }))
-      );
-      if (insertImagesError) throw new Error(insertImagesError.message);
-    }
-  }
-
   return updateShopifyDraftProduct(request.product_id);
 }
 
