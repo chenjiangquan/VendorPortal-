@@ -1,6 +1,6 @@
 "use client";
 
-import { ImageIcon, Search, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { ImageIcon, Search, ArrowUpDown, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
 import { Progress } from "./DeliveryTemplates";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -71,17 +71,18 @@ export function VendorProductsTable({
     setSelectedIds((current) => checked ? Array.from(new Set([...current, productId])) : current.filter((id) => id !== productId));
   }
 
-  async function bulkDelete() {
-    if (!selectedIds.length) return;
-    const revisions = selectedProducts.flatMap(p => p.revision ? [p.revision] : []);
-    const draftIds = selectedProducts.filter(p => p.status === "draft" && !p.revision).map(p => p.id);
-    const productIds = selectedProducts.filter(p => p.status !== "draft").map(p => p.id);
+  async function deleteProducts(single?: VendorProductRow) {
+    const targets = single ? [single] : selectedProducts;
+    if (loading || !targets.length) return;
+    const revisions = targets.flatMap(p => p.revision ? [p.revision] : []);
+    const draftIds = targets.filter(p => p.status === "draft" && !p.revision).map(p => p.id);
+    const productIds = targets.filter(p => p.status !== "draft").map(p => p.id);
     const count = revisions.length + draftIds.length;
     const message = [
       count ? t("product.permanentDelete").replace("{count}", String(count)) : "",
       productIds.length ? t("product.bulkDeleteConfirm") : ""
     ].filter(Boolean).join("\n");
-    if (!window.confirm(message)) return;
+    if (!window.confirm(single?.title?.trim() ? single.title + "\n" + message : message)) return;
     setLoading(true);
     const res = await fetch("/api/vendor/products/bulk-delete", {
       method: "POST",
@@ -100,7 +101,8 @@ export function VendorProductsTable({
     else if (!json.failedCount) toast.success(json.message ?? t("product.bulkDeleteSubmitted"));
     if (json.cleanupFailed) toast.warning(t("product.cleanupFailed"));
     if (json.failedCount) toast.error(t("product.productsFailed").replace("{count}", String(json.failedCount)));
-    setSelectedIds([]);
+    if (single) toggleSelected(single.id, false);
+    else setSelectedIds([]);
     router.refresh();
   }
 
@@ -141,7 +143,7 @@ export function VendorProductsTable({
             <button disabled={loading || !canEdit} title={language==="zh"?"一次最多100个无待审核申请的在线产品":"Up to 100 live products without pending requests"} onClick={()=>window.location.assign("/vendor/products/bulk?ids="+selectedIds.join(",")+"&from="+encodeURIComponent(window.location.search))} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50">
               {language==="zh"?"批量编辑":"Bulk edit"}
             </button>
-            <button disabled={loading} onClick={bulkDelete} className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">
+            <button disabled={loading} onClick={() => deleteProducts()} className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">
               {loading ? t("common.submitting") : t("product.bulkDelete")}
             </button>
           </div>
@@ -172,7 +174,7 @@ export function VendorProductsTable({
               <th>SKU</th>
               <SortableHeader label={t("product.price")} field="price" status={status} sort={sort} direction={direction} />
               <SortableHeader label={t("product.created")} field="created_at" status={status} sort={sort} direction={direction} />
-              <th className="rounded-r-lg" aria-label="Duplicate" />
+              <th className="rounded-r-lg" aria-label={language === "zh" ? "操作" : "Actions"} />
             </tr>
           </thead>
           <tbody className="[&_td]:border-b [&_td]:border-neutral-100 [&_td]:px-3 [&_td]:py-1.5">
@@ -201,7 +203,19 @@ export function VendorProductsTable({
                   <td className="max-w-48 break-words">{product.sku || "—"}</td>
                   <td>{getDisplayPrice(product)}</td>
                   <td>{mounted ? formatDate(product.created_at) : "—"}</td>
-                  <td onClick={event=>event.stopPropagation()}>{!product.revision && <DuplicateProduct id={product.id} title={product.title}/>}</td>
+                  <td onClick={event => event.stopPropagation()}>
+                    <div className="flex items-center justify-end gap-1">
+                      {!product.revision && <DuplicateProduct id={product.id} title={product.title}/>}
+                      {product.status === "draft" && (
+                        <button type="button" disabled={loading} title={t("product.deleteProduct")}
+                          aria-label={t("product.deleteProduct") + " " + (product.title || "")}
+                          onClick={() => deleteProducts(product)}
+                          className="rounded-md p-2 text-red-600 hover:bg-red-50 disabled:opacity-50">
+                          <Trash2 size={16} />
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               );
             })}
