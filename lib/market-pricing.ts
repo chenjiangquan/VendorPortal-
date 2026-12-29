@@ -16,6 +16,9 @@ const amount = z.string().regex(/^(?:\d{1,8}(?:\.\d{0,2})?)?$/);
 export const settingsSchema = z.record(country, z.object({ enabled: z.boolean(), shipping: amount }));
 export type Settings = z.infer<typeof settingsSchema>;
 export const pricingSchema = z.record(country, z.object({
+  template: z.uuid().optional(),
+  revision: z.uuid().optional(),
+  rate: amount.optional(),
   currency: z.string().length(3),
   items: z.record(z.string().startsWith("[").max(1000), z.object({
     price: amount, shipping: amount, compare: amount

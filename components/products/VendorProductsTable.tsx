@@ -1,5 +1,7 @@
 "use client";
 
+import { BatchEditor } from "./BatchEditor";
+import { Progress } from "./DeliveryTemplates";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -11,6 +13,7 @@ import { formatDate } from "@/lib/utils";
 import { DuplicateProduct } from "./DuplicateProduct";
 
 type VendorProductRow = {
+  vendor_paused?: boolean;
   revision?: string;
   id: string;
   title: string;
@@ -46,9 +49,8 @@ export function VendorProductsTable({
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const [loading, setLoading] = useState(false);
-  const [priceModalOpen, setPriceModalOpen] = useState(false);
-  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
-  const [bulkPriceValue, setBulkPriceValue] = useState("");
+  const [editing,edit]=useState(false);
+  const [batch,track]=useState("");
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search), 300);
     return () => window.clearTimeout(timer);
@@ -63,7 +65,7 @@ export function VendorProductsTable({
   const selectableIds = filteredProducts.filter((product) => product.status !== "archived").map((product) => product.id);
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedIds.includes(id));
   const selectedProducts = useMemo(() => products.filter((product) => selectedIds.includes(product.id)), [products, selectedIds]);
-  const priceRequestProducts = selectedProducts.filter((product) => ["approved", "shopify_draft"].includes(product.status) && !product.product_change_requests?.some((request) => request.request_type === "edit" && request.status === "pending"));
+  const canEdit = selectedProducts.every(p=>p.status==="shopify_draft"&&!p.product_change_requests?.length)&&selectedProducts.length<=100;
   const submitProducts = selectedProducts.filter((product) => !product.revision && ["draft", "rejected"].includes(product.status));
 
   function toggleSelected(productId: string, checked: boolean) {
@@ -127,48 +129,10 @@ export function VendorProductsTable({
     router.refresh();
   }
 
-  function openPriceModal() {
-    if (!priceRequestProducts.length) {
-      toast.error(t("product.selectPriceUpdateProducts"));
-      return;
-    }
-    setPriceDrafts(Object.fromEntries(priceRequestProducts.map((product) => [product.id, ""])));
-    setBulkPriceValue("");
-    setPriceModalOpen(true);
-  }
-
-  function applyBulkPriceToAll(value: string) {
-    setBulkPriceValue(value);
-    setPriceDrafts(Object.fromEntries(priceRequestProducts.map((product) => [product.id, value])));
-  }
-
-  async function submitBulkPriceUpdate() {
-    const items = priceRequestProducts.map((product) => ({ productId: product.id, price: Number(priceDrafts[product.id]) })).filter((item) => Number.isFinite(item.price) && item.price > 0);
-    if (items.length !== priceRequestProducts.length) {
-      toast.error(t("product.validPriceRequired"));
-      return;
-    }
-    setLoading(true);
-    const res = await fetch("/api/vendor/product-requests/bulk-price-updates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items })
-    });
-    const json = await res.json().catch(() => ({}));
-    setLoading(false);
-    if (!res.ok) {
-      toast.error(json.error ?? t("product.priceRequestsFailed"));
-      return;
-    }
-    toast.success(json.message ?? t("product.priceRequestsSubmitted").replace("{count}", String(json.successCount ?? 0)));
-    if (json.failedCount) toast.error(t("product.productsFailed").replace("{count}", String(json.failedCount)));
-    setPriceModalOpen(false);
-    setSelectedIds([]);
-    router.refresh();
-  }
-
   return (
     <div className="space-y-4">
+      {editing&&<BatchEditor ids={selectedIds} close={id=>{edit(false);if(id!==undefined){track(id);setSelectedIds([]);router.refresh()}}}/>}
+      <Progress key={batch} batch={batch}/>
       {selectedIds.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4 shadow-sm">
           <span className="text-sm font-semibold text-ink">{t("common.selected").replace("{count}", String(selectedIds.length))}</span>
@@ -176,8 +140,8 @@ export function VendorProductsTable({
             <button disabled={loading || !submitProducts.length || selectedProducts.some(p => p.revision)} onClick={bulkSubmit} className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
               {loading ? t("common.submitting") : t("product.bulkSubmit")}
             </button>
-            <button disabled={loading || !priceRequestProducts.length} onClick={openPriceModal} className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold text-ink shadow-sm disabled:opacity-50">
-              {t("product.bulkPriceUpdate")}
+            <button disabled={loading || !canEdit} title={language==="zh"?"一次最多100个无待审核申请的在线产品":"Up to 100 live products without pending requests"} onClick={()=>edit(true)} className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50">
+              {language==="zh"?"批量编辑":"Bulk edit"}
             </button>
             <button disabled={loading} onClick={bulkDelete} className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">
               {loading ? t("common.submitting") : t("product.bulkDelete")}
@@ -229,7 +193,7 @@ export function VendorProductsTable({
                   <td className="px-4 py-3">{product.sku || "-"}</td>
                   <td className="px-4 py-3">{getDisplayPrice(product)}</td>
                   <td className="px-4 py-3">{product.stock}</td>
-                  <td className="px-4 py-3"><StatusBadge status={product.status} label={product.status === "shopify_draft" ? t("product.statusLive") : undefined} /></td>
+                  <td className="px-4 py-3"><StatusBadge status={product.status} label={product.vendor_paused ? (language==="zh"?"已停售":"Paused") : product.status === "shopify_draft" ? t("product.statusLive") : undefined} /></td>
                   <td className="px-4 py-3">{mounted ? formatDate(product.created_at) : "—"}</td>
                   <td className="px-2" onClick={event=>event.stopPropagation()}>{!product.revision && <DuplicateProduct id={product.id} title={product.title}/>}</td>
                 </tr>
@@ -239,77 +203,7 @@ export function VendorProductsTable({
         </table>
         {!filteredProducts.length && <div className="p-8 text-center text-sm text-slate-500">{t("product.noProductsFound")}</div>}
       </div>
-      {priceModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
-          <div className="w-full max-w-3xl rounded-2xl border border-line bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 className="text-lg font-semibold text-ink">{t("product.bulkPriceTitle")}</h3>
-                <p className="mt-1 text-sm text-slate-500">{t("product.bulkPriceHelp")}</p>
-              </div>
-              <button type="button" onClick={() => setPriceModalOpen(false)} className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-500 hover:bg-panel">{t("common.close")}</button>
-            </div>
-            <div className="mt-5 max-h-[55vh] overflow-y-auto rounded-xl border border-line">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-panel text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-3 py-3">{t("nav.products")}</th>
-                    <th className="px-3 py-3">{t("product.currentPrice")}</th>
-                    <th className="px-3 py-3">
-                      <div className="space-y-2">
-                        <span>{t("product.newPrice")}</span>
-                        <div className="flex overflow-hidden rounded-lg border border-line bg-white normal-case focus-within:ring-2 focus-within:ring-slate-900/10">
-                          <span className="flex items-center border-r border-line bg-panel px-2 text-xs font-semibold text-slate-500">$</span>
-                          <input
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            value={bulkPriceValue}
-                            onChange={(event) => applyBulkPriceToAll(event.target.value)}
-                            className="w-full min-w-28 border-0 px-2 py-1 text-sm font-normal outline-none"
-                            placeholder={t("product.applySamePrice")}
-                          />
-                        </div>
-                      </div>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {priceRequestProducts.map((product) => (
-                    <tr key={product.id}>
-                      <td className="px-3 py-3">
-                        <div className="font-medium text-ink">{product.title}</div>
-                        {product.has_variants && <div className="mt-1 text-xs text-slate-500">{t("product.variantBulkPriceHelp")}</div>}
-                      </td>
-                      <td className="px-3 py-3 text-slate-600">{getDisplayPrice(product)}</td>
-                      <td className="px-3 py-3">
-                        <div className="flex overflow-hidden rounded-lg border border-line bg-white focus-within:ring-2 focus-within:ring-slate-900/10">
-                          <span className="flex items-center border-r border-line bg-panel px-2 text-xs font-semibold text-slate-500">$</span>
-                          <input
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            value={priceDrafts[product.id] ?? ""}
-                            onChange={(event) => setPriceDrafts((current) => ({ ...current, [product.id]: event.target.value }))}
-                            className="w-full border-0 px-2 py-1 text-sm outline-none"
-                            placeholder="0.00"
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="mt-5 flex justify-end gap-3">
-              <button type="button" onClick={() => setPriceModalOpen(false)} className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold shadow-sm">{t("common.cancel")}</button>
-              <button type="button" disabled={loading} onClick={submitBulkPriceUpdate} className="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
-                {loading ? t("common.submitting") : t("product.submitPriceRequests")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { usePortalMessages } from "./LiveChatButton";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { LanguageSelect } from "./LanguageSelect";
-import { Globe, Megaphone, Users } from "lucide-react";
+import { Globe, Megaphone, Users, RefreshCw } from "lucide-react";
 
 const adminItems = [
   { href: "/admin", labelKey: "nav.dashboard", icon: Home },
@@ -16,6 +16,7 @@ const adminItems = [
   { href: "/admin/products", labelKey: "nav.newProducts", icon: Package },
   { href: "/admin/products/edit-requests", labelKey: "nav.editRequests", icon: Package },
   { href: "/admin/products/delete-requests", labelKey: "nav.deleteRequests", icon: Package },
+  { href: "/admin/sync", labelKey: "sync", icon: RefreshCw },
   { href: "/admin/orders", labelKey: "nav.orders", icon: Boxes },
   { href: "/admin/finance", labelKey: "nav.finance", icon: Wallet },
   { href: "/admin/announcements", labelKey: "nav.announcements", icon: Megaphone },
@@ -56,7 +57,7 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
     const timer = setTimeout(()=>router.prefetch(intent),120);
     return ()=>clearTimeout(timer);
   },[intent,pathname,router]);
-  const { t } = useI18n();
+  const { t,language } = useI18n();
   const items = role === "admin" ? adminItems.filter(item=>item.href!=="/admin/messages"||supportInbox) : vendorItems;
   const inboxPath=`/${role}/messages`;
   const [counts, setCounts] = useState<SidebarCounts>({ newProducts: 0, editRequests: 0, deleteRequests: 0 });
@@ -132,7 +133,7 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
               className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stone-700 hover:bg-panel", active && "bg-[#e5efdf] font-semibold text-[#103f27] hover:bg-[#dcead5]")}
             >
               <Icon className="size-[18px] shrink-0" />
-              <span>{t(item.labelKey as any)}</span>
+              <span>{item.labelKey==="sync"?(language==="zh"?"同步中心":"Sync centre"):t(item.labelKey as any)}</span>
               {role==="vendor" && <Pending/>}
               {count > 0 && (
                 <span className={cn("ml-auto rounded-full px-2 py-0.5 text-xs font-semibold", item.href === inboxPath ? "bg-[#b91c1c] text-white" : "bg-slate-100 text-slate-700")}>

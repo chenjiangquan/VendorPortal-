@@ -23,6 +23,9 @@ export async function PUT(request: Request) {
     try {
       const previous = await marketSettings(ctx.vendor.id);
       if (availableCountries.some(code => !!previous[code]?.enabled !== !!parsed.data[code]?.enabled)) {
+        const {data:active}=await createAdminClient().from("product_jobs").select("id").eq("vendor_id",ctx.vendor.id)
+          .in("state",["running","queued"]).neq("kind","audit").limit(1).throwOnError();
+        if(active.length)return Response.json({error:"Product updates in progress"},{status:409});
         await updateMarketAccess(shopifyGraphQL, ctx.vendor.id, parsed.data);
       }
     } catch {

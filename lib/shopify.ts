@@ -189,6 +189,29 @@ mutation ProductOptionsCreate($productId: ID!, $options: [OptionCreateInput!]!, 
 }`;
 
 export async function createShopifyDraftProduct(productId: string) {
+  const db = createAdminClient();
+  const { data: product } = await db.from("vendor_products").select("vendor_id,status").eq("id",productId).single().throwOnError();
+  if (product.status !== "submitted") return createDraft(productId);
+  const { data: job } = await db.from("product_jobs").insert({
+    product_id: productId, vendor_id: product.vendor_id, kind: "create", state: "running",
+    attempts: 1, due: new Date(Date.now()+180000).toISOString()
+  }).select("id").single().throwOnError();
+  try {
+    const result = await createDraft(productId);
+    await db.from("product_jobs").update({
+      state:"done", detail: "warnings" in result && result.warnings?.length ? result.warnings.join("; ").slice(0,240) : null
+    }).eq("id",job.id).eq("attempts",1).throwOnError();
+    return result;
+  } catch (error) {
+    await db.from("product_jobs").update({
+      state:"queued", due:new Date(Date.now()+60000).toISOString(),
+      detail:error instanceof Error ? error.message.slice(0,240) : "Creation not confirmed"
+    }).eq("id",job.id).eq("attempts",1);
+    throw error;
+  }
+}
+
+async function createDraft(productId:string) {
   const supabase = createAdminClient();
   const { data: product, error } = await supabase
     .from("vendor_products")

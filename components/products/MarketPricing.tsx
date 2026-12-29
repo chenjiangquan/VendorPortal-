@@ -36,7 +36,7 @@ const orderedCountries = [
   ...configurableCountries.filter(code => !priority.includes(code))
 ];
 
-export function MarketSettings({ initial }: { initial: Settings }) {
+export function MarketSettings({ initial, mark, onSaved }: { initial: Settings; mark:(v:boolean)=>void; onSaved:(value:Settings)=>void }) {
   const { language } = useI18n();
   const zh = language === "zh";
   const names = new Intl.DisplayNames(language, { type: "region" });
@@ -65,6 +65,7 @@ export function MarketSettings({ initial }: { initial: Settings }) {
     [code, names.of(code), currencies[code]].some(text => text?.toLowerCase().includes(query))
   );
   const [busy, saving] = useState(false);
+  useEffect(()=>mark(dirty),[dirty,mark]);
   useEffect(() => {
     if (!dirty) return;
     const message = zh ? "国家和运费设置尚未保存，确定离开吗？" : "Leave without saving your market settings?";
@@ -122,8 +123,13 @@ export function MarketSettings({ initial }: { initial: Settings }) {
     saving(true);
     try {
       const res = await fetch("/api/vendor/markets", { method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(settings) });
+      if(res.status===409){
+        toast.error(zh?"产品正在更新，请稍后再更改销售国家。":"Products are updating. Retry market changes later.");
+        return;
+      }
       if (!res.ok) throw Error();
       setSaved(settings);
+      onSaved(settings);
       setValidate(false);
       toast.success(zh ? "市场设置已保存" : "Markets saved");
       router.refresh();
@@ -222,13 +228,19 @@ export function MarketPricing({ settings, prices, update, rows, readOnly }: {
         </div>
         {market && rows.map(row=>{
           const key = priceKey(row);
-          const item = market.items[key] ?? {price:"", shipping:settings[code].shipping, compare:""};
+          const item = market.items[key] ?? {price:"", shipping:market.rate ?? settings[code].shipping, compare:""};
           const labels = {price:zh?"商品售价":"Item price",shipping:zh?"单件运费":"Delivery per item",compare:zh?"折扣前商品价":"Compare-at price"};
           return <div key={key} className="space-y-2 text-sm">
             <div className="break-words font-medium">{[row.option1_value,row.option2_value,row.option3_value].filter(Boolean).join(" / ")}</div>
             <div className="grid grid-cols-2 items-end gap-2 xl:grid-cols-4">
               {(["price","shipping","compare"] as const).map(k=><Amount key={k} label={labels[k]} yen={code==="JP"} value={item[k]} disabled={readOnly}
-                change={v=>update({...prices,[code]:{currency,items:{...market.items,[key]:{...item,[k]:v}}}})} />)}
+                change={v=>{
+                  const items = {...market.items,[key]:{...item,[k]:v}};
+                  if(k==="shipping"){
+                    for(const id of Object.keys(items)) items[id]={...items[id],shipping:v};
+                    update({...prices,[code]:{currency,items,rate:v}});
+                  } else update({...prices,[code]:{...market,items}});
+                }} />)}
               <div className="break-words rounded-md bg-emerald-50 p-2 text-xs text-emerald-950">{zh?"含运费售价":"Delivered price"}
                 <strong className="block text-sm">{item.price && item.shipping ? currency+" "+total(item.price,item.shipping) : "-"}</strong>
               </div>

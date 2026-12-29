@@ -11,20 +11,20 @@ type PortalProduct = {
 type Remote = {
   status: string; tags: string[]; inCollection: boolean;
   owner: {value:string} | null; source: {value:string} | null;
-  variants: {pageInfo:{hasNextPage:boolean}; nodes:{id:string; selectedOptions:{value:string}[]}[]};
+  variants: {pageInfo:{hasNextPage:boolean}; nodes:{id:string;price:string;compareAtPrice:string|null; selectedOptions:{value:string}[]}[]};
 };
 
-async function inspectProduct(graph: Graph, product: PortalProduct) {
+export async function inspectProduct(graph: Graph, product: PortalProduct, legacy = false) {
   const { product: remote } = await graph<{product:Remote}>(`query($id:ID!, $collection:ID!){
     product(id:$id){
       status tags inCollection(id:$collection)
       owner:metafield(namespace:"vendor_portal",key:"vendor_id"){value}
       source:metafield(namespace:"vendor_portal",key:"product_id"){value}
-      variants(first:100){pageInfo{hasNextPage} nodes{id selectedOptions{value}}}
+      variants(first:100){pageInfo{hasNextPage} nodes{id price compareAtPrice selectedOptions{value}}}
     }
   }`, {id:product.shopify_product_gid, collection:includedCollection});
-  if (!remote?.tags.includes(includedTag) || remote.owner?.value !== product.vendor_id ||
-      remote.source?.value !== product.id || !remote.inCollection)
+  if (remote?.owner?.value !== product.vendor_id || remote.source?.value !== product.id ||
+      (!legacy && (!remote.tags.includes(includedTag) || !remote.inCollection)))
     throw Error("Cannot verify Shopify product ownership and shipping group.");
   return remote;
 }

@@ -15,7 +15,7 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   const reviewFilter = "status.eq.submitted,product_change_requests.not.is.null";
   const countOnly = { count: "exact", head: true } as const;
   const countRows = { count: "exact" } as const;
-  let query = supabase.from("vendor_products").select("id,title,price,sku,category,product_type,shopify_product_id,stock,status,created_at,has_variants,product_variants(price),product_change_requests(request_type,status)",
+  let query = supabase.from("vendor_products").select("id,title,price,sku,category,vendor_paused,product_type,shopify_product_id,stock,status,created_at,has_variants,product_variants(price),product_change_requests(request_type,status)",
     activeStatus === "draft" || activeStatus === "submitted" ? countRows : {}).eq("vendor_id", vendor.id).order(safeSort, { ascending: safeDirection === "asc" });
   if (activeStatus === "active" || activeStatus === "submitted") query = query.neq("status", "archived");
   // The embedded relation below only contains pending change requests.

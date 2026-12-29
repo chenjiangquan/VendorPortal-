@@ -41,7 +41,7 @@ export default async function AdminEditRequestDetailPage({ params }: { params: P
             <CompareCard title="Current product" product={product} description={currentDescription} />
             <CompareCard title="Proposed changes" product={proposed} description={proposedDescription} compareTo={product} compareDescription={currentDescription} />
           </div>
-          <ProductChangeDiffPanel diff={diff} />
+          {proposed.batchContent ? <div className="rounded-lg border bg-white p-4">{(product.has_variants?product.product_variants:[product]).map((v:any)=>proposed.batchContent.skus?.[v.id]&&<p key={v.id}>SKU: {v.sku} → {String(proposed.batchContent.skus[v.id])}</p>)}</div> : <ProductChangeDiffPanel diff={diff} />}
         </section>
         <ProductRequestReviewPanel requestId={request.id} type="edit" />
       </div>
