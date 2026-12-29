@@ -41,17 +41,18 @@ export function VendorProductsHeader({
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap gap-2">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap gap-1">
         {FILTERS.map(([value, labelKey]) => (
           <Link
             key={value}
             href={statusHref(value, sort, direction)}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold ${activeStatus === value ? "bg-ink text-white" : "border border-line bg-white text-slate-700"}`}
+            aria-current={activeStatus === value ? "page" : undefined}
+            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-medium ${activeStatus === value ? "bg-neutral-200 text-neutral-950" : "text-neutral-600 hover:bg-neutral-100"}`}
           >
             {t(labelKey)}
             {(value === "draft" || value === "submitted") && counts[value] > 0 && (
-              <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs tabular-nums ${activeStatus === value ? "bg-white text-ink" : "bg-ink text-white"}`}>
+              <span className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-xs tabular-nums ${activeStatus === value ? "bg-neutral-700 text-white" : "bg-neutral-200 text-neutral-800"}`}>
                 {counts[value]}
               </span>
             )}
@@ -64,7 +65,7 @@ export function VendorProductsHeader({
             setOpen(true);
             dialog.current?.showModal();
           }}
-          className="flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold"
+          className="flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-1.5 text-sm! font-medium! shadow-sm"
         >
           <Upload size={16} />
           {t("nav.import")}
@@ -98,7 +99,7 @@ export function VendorProductsHeader({
         </dialog>
         <Link
           href="/vendor/products/new"
-          className="inline-flex items-center justify-center rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white shadow-sm"
+          className="inline-flex items-center justify-center rounded-lg bg-neutral-800 px-3 py-1.5 text-sm font-semibold text-white shadow-sm"
         >
           {t("product.addProduct")}
         </Link>

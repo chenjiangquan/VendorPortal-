@@ -15,8 +15,10 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   const reviewFilter = "status.eq.submitted,product_change_requests.not.is.null";
   const countOnly = { count: "exact", head: true } as const;
   const countRows = { count: "exact" } as const;
-  let query = supabase.from("vendor_products").select("id,title,price,sku,category,vendor_paused,product_type,shopify_product_id,stock,status,created_at,has_variants,product_variants(price,stock),product_change_requests(request_type,status)",
-    activeStatus === "draft" || activeStatus === "submitted" ? countRows : {}).eq("vendor_id", vendor.id).order(safeSort, { ascending: safeDirection === "asc" });
+  let query = supabase.from("vendor_products").select("id,title,price,sku,category,vendor_paused,product_type,shopify_product_id,stock,status,created_at,has_variants,product_images(url),product_variants(price,stock),product_change_requests(request_type,status)",
+    activeStatus === "draft" || activeStatus === "submitted" ? countRows : {}).eq("vendor_id", vendor.id)
+    .order("position", { referencedTable: "product_images" }).limit(1, { referencedTable: "product_images" })
+    .order(safeSort, { ascending: safeDirection === "asc" });
   if (activeStatus === "active" || activeStatus === "submitted") query = query.neq("status", "archived");
   // The embedded relation below only contains pending change requests.
   if (activeStatus === "submitted") query = query.or(reviewFilter);
@@ -24,7 +26,7 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   const autosaves = createAdminClient().from("product_autosaves");
   const [result, drafts, manual, pending] = await Promise.all([
     query.eq("product_change_requests.status","pending"),
-    autosaves.select("id,revision,created_at,title:snapshot->>title,sku:snapshot->>sku,category:snapshot->>category,price:snapshot->>price,stock:snapshot->>stock,has_variants:snapshot->has_variants,product_variants:snapshot->product_variants",
+    autosaves.select("id,revision,created_at,thumbnail:snapshot->product_images->0->>url,title:snapshot->>title,sku:snapshot->>sku,category:snapshot->>category,price:snapshot->>price,stock:snapshot->>stock,has_variants:snapshot->has_variants,product_variants:snapshot->product_variants",
       activeStatus === "draft" ? countRows : countOnly).eq("vendor_id", vendor.id),
     activeStatus === "draft" ? null : supabase.from("vendor_products").select("id", countOnly)
       .eq("vendor_id", vendor.id).eq("status", "draft"),
@@ -39,7 +41,7 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
   };
   const products = [
     ...(result.data ?? []).map(product => ({
-      ...product,
+      ...product, thumbnail: product.product_images[0]?.url,
       stock: product.has_variants && product.product_variants.length
         ? product.product_variants.reduce((sum, variant) => sum + Number(variant.stock ?? 0), 0)
         : product.stock
