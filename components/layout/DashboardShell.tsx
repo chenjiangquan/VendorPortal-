@@ -4,13 +4,13 @@ import { LiveChatButton, PortalMessages } from "@/components/layout/LiveChatButt
 import { LanguageProvider } from "@/lib/i18n";
 import { canUseSupportInbox } from "@/lib/support-inbox";
 
-export async function DashboardShell({ role, title, children, fullHeight = false }: { role: "admin" | "vendor"; title: string; children: React.ReactNode; fullHeight?: boolean }) {
+export async function DashboardShell({ role, title, children, whiteBackground = false, fullHeight = false }: { role: "admin" | "vendor"; title: string; children: React.ReactNode; whiteBackground?: boolean; fullHeight?: boolean }) {
   const supportInbox=role==="admin"&&await canUseSupportInbox();
   const showChat=role==="vendor" && !fullHeight;
   return (
     <LanguageProvider>
       <PortalMessages role={role} enabled={role==="vendor" || supportInbox}>
-      <div className="min-h-screen bg-panel">
+      <div className={whiteBackground ? "min-h-screen bg-white" : "min-h-screen bg-panel"}>
         <Sidebar role={role} supportInbox={supportInbox} />
         <div className={fullHeight ? "flex h-dvh flex-col overflow-hidden md:pl-64" : showChat ? "max-md:flex max-md:h-dvh max-md:flex-col md:pl-64" : "md:pl-64"}>
           <Topbar title={title} role={role} inlineHelp={fullHeight} supportInbox={supportInbox} />

@@ -56,7 +56,7 @@ export default async function VendorProductsPage({ searchParams }: { searchParam
       String(a[key] ?? "").localeCompare(String(b[key] ?? ""), undefined, { numeric: true }));
   }
   return (
-    <DashboardShell role="vendor" title="Products">
+    <DashboardShell role="vendor" title="Products" whiteBackground>
       <VendorProductsHeader vendor={vendor.id} counts={counts} activeStatus={activeStatus} sort={sort} direction={direction} />
       <VendorProductsTable products={products as any} status={activeStatus} sort={sort} direction={direction} />
     </DashboardShell>
