@@ -4,10 +4,18 @@ import { SheetColumns } from "./SheetColumns";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
-import { ArrowDown, ArrowLeft, Undo2, Redo2, Package } from "lucide-react";
+import { ArrowLeft, Undo2, Redo2, Package } from "lucide-react";
 import { control, primary, send } from "./DeliveryTemplates";
 import { currencies, enabledMarkets, shippingFor, priceKey, type Settings } from "@/lib/market-pricing";
-import { lines, adjust, delivered, changeSchema, plan, type Product, type Change } from "@/lib/product-batch";
+import {
+  lines,
+  quotePrice,
+  delivered,
+  changeSchema,
+  plan,
+  type Product,
+  type Change,
+} from "@/lib/product-batch";
 
 type Data = {
   selected: Product[];
@@ -99,15 +107,11 @@ function Sheet({
   const managed = selected.every((p) => !!p.market_pricing),
     legacy = selected.every((p) => !p.market_pricing);
   const codes = enabledMarkets(settings);
-  const [country, choose] = useState(codes[0] ?? ""),
-    [action, setAction] = useState("edit");
-  const [grid, update] = useState<Grid>({}),
-    [mode, method] = useState("set"),
-    [chosen, select] = useState(""),
-    [amount, fill] = useState("");
+  const [grid, update] = useState<Grid>({});
   const undo = useRef<Grid[]>([]),
     redo = useRef<Grid[]>([]);
   function set(next: Grid) {
+    fail("");
     undo.current.push(grid);
     if (undo.current.length > 60) undo.current.shift();
     redo.current = [];
@@ -120,11 +124,7 @@ function Sheet({
     update(next);
     fail("");
   }
-  const [skus, setSkus] = useState<Record<string, string>>({}),
-    [descriptions, describe] = useState<Record<string, string>>({});
-  const [compare, both] = useState(false),
-    [tail, end] = useState(false),
-    [error, fail] = useState("");
+  const [error, fail] = useState("");
   const markets = managed ? codes : legacy ? [""] : [];
   const labels = {
     price: zh ? "售价" : "Price",
@@ -152,6 +152,7 @@ function Sheet({
     }
   }
   titles.stock = labels.stock;
+  titles.sku = "SKU";
   const [shown, show] = useState(() =>
     Object.keys(titles).filter(
       (k) => k === "stock" || k.startsWith(markets[0] + ":") || k === markets[1] + ":price",
@@ -159,20 +160,13 @@ function Sheet({
   );
   const visible = Object.keys(titles).filter((k) => shown.includes(k));
   const columns = visible.filter((k) => !k.endsWith(":total"));
-  const column = columns.includes(chosen) ? chosen : columns[0];
-  const field = column?.split(":").pop();
-  const symbol = symbols[column];
-  function target(key: string) {
-    select(key);
-    method("set");
-    both(false);
-    end(false);
-    fill("");
-  }
   const rows = selected.flatMap((p) =>
     lines(p).map((row) => {
-      const old: Record<string, string> = { stock: String(stocks[row.id] ?? "") };
-      const values: Record<string, string> = { stock: grid[row.id]?.stock ?? old.stock };
+      const old: Record<string, string> = { sku: row.sku ?? "", stock: String(stocks[row.id] ?? "") };
+      const values: Record<string, string> = {
+        sku: grid[row.id]?.sku ?? old.sku,
+        stock: grid[row.id]?.stock ?? old.stock,
+      };
       for (const code of markets) {
         const item = p.market_pricing?.[code]?.items[priceKey(row)];
         const price = code + ":price",
@@ -197,19 +191,14 @@ function Sheet({
       };
     }),
   );
-  const dirty = Object.keys(grid).length + Object.keys(skus).length + Object.keys(descriptions).length > 0;
-  useEffect(() => mark(dirty || action !== "edit"), [dirty, action, mark]);
-  function switchTo(fn: () => void) {
-    if (dirty && !confirm(zh ? "切换会清除未保存的修改，继续？" : "Discard edits and switch?")) return;
-    undo.current = [];
-    redo.current = [];
-    update({});
-    setSkus({});
-    describe({});
-    fn();
-
-    fail("");
-  }
+  const skuDirty = rows.some((r) => r.values.sku !== r.old.sku);
+  const pricingDirty = rows.some((r) =>
+    Object.keys(grid[r.row.id] ?? {}).some((k) => k !== "sku" && r.values[k] !== r.old[k]),
+  );
+  const dirty = skuDirty || pricingDirty;
+  const locked = (k: string, id: string) =>
+    (k === "stock" && stocks[id] == null) || (k === "sku" ? pricingDirty : skuDirty);
+  useEffect(() => mark(dirty), [mark, dirty]);
   function put(next: Grid, i: number, col: string, value: string) {
     const entry = rows[i];
     if (!entry || !col) return;
@@ -218,78 +207,155 @@ function Sheet({
       next[r.row.id] = { ...next[r.row.id], [col]: value.trim() };
     }
   }
-  function apply() {
+  const [range, span] = useState<{ a: number; b: number; x: number; y: number }>();
+  const top = range ? Math.min(range.a, range.b) : 0,
+    bottom = range ? Math.max(range.a, range.b) : 0;
+  const left = range ? Math.min(range.x, range.y) : 0,
+    right = range ? Math.max(range.x, range.y) : 0;
+  const inside = (i: number, j: number) => !!range && i >= top && i <= bottom && j >= left && j <= right;
+  const multi = top !== bottom || left !== right;
+  function paste(i: number, j: number, text: string) {
+    const matrix = text
+      .replace(/\r\n?/g, "\n")
+      .replace(/\n$/, "")
+      .split("\n")
+      .map((r) => r.split("\t"));
+    const selected = multi && inside(i, j);
+    const start = selected ? top : i,
+      first = selected ? left : j;
+    const fill = selected && matrix.length === 1 && matrix[0].length === 1;
+    const height = fill ? bottom - top + 1 : matrix.length,
+      width = fill ? right - left + 1 : matrix[0].length;
+    if (
+      start + height > rows.length ||
+      first + width > columns.length ||
+      matrix.some((r) => r.length !== matrix[0].length) ||
+      (selected && (height !== bottom - top + 1 || width !== right - left + 1))
+    ) {
+      fail(zh ? "粘贴范围与选区不匹配" : "Paste does not fit the selection");
+      return;
+    }
     const next = { ...grid };
-    try {
-      rows.forEach((r, i) => {
-        if (column === "stock" && stocks[r.row.id] == null) return;
-        put(
-          next,
-          i,
-          column,
-          mode === "clear"
-            ? ""
-            : adjust(r.values[column], mode, amount, tail && column !== "stock").replace(/\.00$/, ""),
-        );
-        if (field === "price" && mode !== "set" && compare && r.values[column.replace(":price", ":compare")])
-          put(
-            next,
-            i,
-            column.replace(":price", ":compare"),
-            adjust(r.values[column.replace(":price", ":compare")], mode, amount, tail),
+    const fees = new Map<string, string>();
+    for (let x = 0; x < height; x++)
+      for (let y = 0; y < width; y++) {
+        const key = columns[first + y],
+          entry = rows[start + x],
+          value = (fill ? matrix[0][0] : matrix[x][y]).trim();
+        if (
+          locked(key, entry.row.id) ||
+          (key === "sku") !== (columns[first] === "sku") ||
+          (key === "stock" && !/^\d+$/.test(value)) ||
+          (key !== "stock" &&
+            key !== "sku" &&
+            !(key.endsWith(":compare") && !value) &&
+            !/^\d{1,8}(\.\d{1,2})?$/.test(value))
+        ) {
+          fail(
+            zh
+              ? "请检查粘贴内容，SKU 需单独修改，库存须为非负整数。"
+              : "Check values. Edit SKUs separately and use whole, non-negative stock.",
           );
-      });
+          return;
+        }
+        if (key.endsWith(":shipping")) {
+          const id = entry.p.id + key;
+          if (fees.has(id) && fees.get(id) !== value) {
+            fail(zh ? "同一产品只能设置一种运费" : "Use one delivery rate per product");
+            return;
+          }
+          fees.set(id, value);
+        }
+        put(next, start + x, key, value);
+      }
+    set(next);
+  }
+  const [quick, open] = useState(false);
+  const [to, destination] = useState(markets[1] ?? markets[0]);
+  const [source, choose] = useState(markets[0]);
+  const [mode, method] = useState(markets.length > 1 ? "auto" : "manual");
+  const [amount, fill] = useState("");
+  const [loading, load] = useState(false);
+  const base = currencies[source],
+    unit = currencies[to];
+  async function apply() {
+    const next = { ...grid };
+    load(true);
+    try {
+      let rate = 1;
+      if (mode !== "manual" && base !== unit) {
+        const res = await fetch("/api/vendor/markets/rate?base=" + base + "&quote=" + unit);
+        rate = res.ok ? (await res.json()).rate : 0;
+        if (!(rate > 0)) throw Error(zh ? "汇率暂不可用" : "Rate unavailable");
+      }
+      const key = to + ":price";
+      if (mode !== "auto" && !amount.trim()) throw Error(zh ? "请填写数值" : "Enter a value");
+      const start = multi ? top : 0,
+        end = multi ? bottom : rows.length - 1;
+      for (let i = start; i <= end; i++) {
+        const value =
+          mode === "manual"
+            ? amount
+            : quotePrice(
+                rows[i].values[source + ":price"],
+                rate,
+                mode === "percent" ? Number(amount) : 0,
+                unit,
+              );
+        if (
+          !/^\d{1,8}(\.\d{1,2})?$/.test(value) ||
+          Number(value) <= 0 ||
+          (unit === "JPY" && value.includes("."))
+        )
+          throw Error(zh ? "请检查金额或参考国家售价" : "Check amount or source prices");
+        put(next, i, key, value);
+      }
+      if (!shown.includes(key)) show([...shown, key]);
+      span(undefined);
       set(next);
-      fail("");
+      open(false);
     } catch (e) {
       fail(String(e));
+    } finally {
+      load(false);
     }
   }
   function changes() {
     const out: Change[] = [];
     for (const p of selected) {
       const c: Change = { id: p.id, version: p.updated_at, rows: [] };
-      if (action === "pause" || action === "resume") {
-        if (p.vendor_paused === (action === "pause")) continue;
-        c.pause = action === "pause";
-      } else if (action === "remove") {
-        if (!p.market_pricing?.[country]) continue;
-        c.country = country;
-        c.remove = true;
-      } else {
-        const productRows = rows.filter((r) => r.p.id === p.id);
-        for (const { row, values, old } of productRows) {
-          const line: Change["rows"][number] = { id: row.id };
-          if (values.stock !== old.stock) {
-            if (!/^\d+$/.test(values.stock)) throw Error(labels.stock);
-            line.stock = Number(values.stock);
-            line.before = Number(old.stock);
-          }
-          if (legacy) {
-            if (values[":price"] !== old[":price"]) line.price = values[":price"];
-            if (values[":compare"] !== old[":compare"]) line.compare = values[":compare"];
-          }
-          if (Object.keys(line).length > 1) c.rows.push(line);
+      const productRows = rows.filter((r) => r.p.id === p.id);
+      for (const { row, values, old } of productRows) {
+        const line: Change["rows"][number] = { id: row.id };
+        if (values.stock !== old.stock) {
+          if (!/^\d+$/.test(values.stock)) throw Error(labels.stock);
+          line.stock = Number(values.stock);
+          line.before = Number(old.stock);
         }
-        if (managed)
-          for (const code of codes) {
-            const edit: NonNullable<Change["markets"]>[number] = { country: code, rows: [] };
-            const price = code + ":price",
-              compare = code + ":compare",
-              shipping = code + ":shipping";
-            for (const { row, values: v, old } of productRows) {
-              const line: Change["rows"][number] = { id: row.id };
-              if (v[price] !== old[price]) line.price = v[price];
-              if (v[compare] !== old[compare]) line.compare = v[compare];
-              if (v[shipping] !== old[shipping]) edit.shipping = v[shipping];
-              if (!p.market_pricing?.[code] && line.price && grid[row.id]?.[shipping] === undefined)
-                line.expectedShipping = v[shipping];
-              if (Object.keys(line).length > 1) edit.rows.push(line);
-            }
-            if (edit.rows.length || edit.shipping !== undefined) (c.markets ??= []).push(edit);
-          }
-        if (!c.rows.length && !c.markets) continue;
+        if (legacy) {
+          if (values[":price"] !== old[":price"]) line.price = values[":price"];
+          if (values[":compare"] !== old[":compare"]) line.compare = values[":compare"];
+        }
+        if (Object.keys(line).length > 1) c.rows.push(line);
       }
+      if (managed)
+        for (const code of codes) {
+          const edit: NonNullable<Change["markets"]>[number] = { country: code, rows: [] };
+          const price = code + ":price",
+            compare = code + ":compare",
+            shipping = code + ":shipping";
+          for (const { row, values: v, old } of productRows) {
+            const line: Change["rows"][number] = { id: row.id };
+            if (v[price] !== old[price]) line.price = v[price];
+            if (v[compare] !== old[compare]) line.compare = v[compare];
+            if (v[shipping] !== old[shipping]) edit.shipping = v[shipping];
+            if (!p.market_pricing?.[code] && line.price && grid[row.id]?.[shipping] === undefined)
+              line.expectedShipping = v[shipping];
+            if (Object.keys(line).length > 1) edit.rows.push(line);
+          }
+          if (edit.rows.length || edit.shipping !== undefined) (c.markets ??= []).push(edit);
+        }
+      if (!c.rows.length && !c.markets) continue;
       if (!changeSchema.safeParse(c).success)
         throw Error(zh ? "请检查价格、运费和库存" : "Invalid prices, delivery or stock");
       plan(p, c, settings);
@@ -300,19 +366,24 @@ function Sheet({
   }
   async function save() {
     try {
-      if (action === "review") {
+      if (skuDirty) {
+        const skus = Object.fromEntries(
+          rows.filter((r) => r.old.sku !== r.values.sku).map((r) => [r.row.id, r.values.sku]),
+        );
+        if (Object.values(skus).some((v) => !v || v.length > 100))
+          throw Error(zh ? "SKU 需填写 1 到 100 个字符" : "SKU must contain 1–100 characters");
         const items = selected
           .map((p) => ({
             id: p.id,
             version: p.updated_at,
-            overview: descriptions[p.id],
+
             skus: Object.fromEntries(
               lines(p)
                 .filter((r) => r.id in skus)
                 .map((r) => [r.id, skus[r.id]]),
             ),
           }))
-          .filter((x) => x.overview !== undefined || Object.keys(x.skus).length);
+          .filter((x) => Object.keys(x.skus).length);
         if (!items.length) throw Error(zh ? "没有修改" : "No changes");
         wait(true);
         await send({ action: "review", items });
@@ -321,17 +392,6 @@ function Sheet({
         return;
       }
       const payload = changes();
-      if (
-        action !== "edit" &&
-        !confirm(
-          options[action] +
-            " · " +
-            (action === "remove" ? names.of(country) + " · " : "") +
-            payload.length +
-            "?",
-        )
-      )
-        return;
       const hidden = Object.keys(titles).filter(
         (k) =>
           !shown.includes(k) &&
@@ -354,151 +414,138 @@ function Sheet({
       wait(false);
     }
   }
-  const options: Record<string, string> = {
-    edit: zh ? "价格、库存与新增国家" : "Prices, stock & new markets",
-    ...(managed && country ? { remove: zh ? "移除销售国家" : "Remove country" } : {}),
-    pause: zh ? "停售" : "Pause sales",
-    resume: zh ? "恢复销售" : "Resume sales",
-    review: zh ? "SKU 和描述（需审核）" : "SKU & overview (review required)",
-  };
   return (
-    <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+    <fieldset disabled={busy || loading} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-        <select
-          className={control}
-
-          value={action}
-          onChange={(e) => switchTo(() => setAction(e.target.value))}
-        >
-          {Object.entries(options).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        {managed && action === "remove" && (
-          <select
-            className={control}
-
-            value={country}
-            onChange={(e) => switchTo(() => choose(e.target.value))}
-          >
-            {codes.map((k) => (
-              <option key={k} value={k}>
-                {names.of(k)} · {currencies[k]}
-              </option>
-            ))}
-          </select>
+        {markets.length > 0 && (
+          <button className={control} disabled={skuDirty} aria-expanded={quick} onClick={() => open(!quick)}>
+            {zh ? "快速定价" : "Quick pricing"}
+          </button>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {action === "edit" && (
-            <>
-              <button
-                className={control}
-                title={zh ? "撤销" : "Undo"}
-                disabled={!undo.current.length}
-                onClick={() => step(true)}
-              >
-                <Undo2 size={16} />
-              </button>
-              <button
-                className={control}
-                title={zh ? "重做" : "Redo"}
-                disabled={!redo.current.length}
-                onClick={() => step(false)}
-              >
-                <Redo2 size={16} />
-              </button>
-            </>
-          )}
-          {action === "edit" && (
-            <SheetColumns
-              options={titles}
-              visible={shown}
-              toggle={(k) => {
-                show(shown.includes(k) ? shown.filter((x) => x !== k) : [...shown, k]);
-                if (column === k || !column) target("");
-                else select(column);
-              }}
-            />
-          )}
-          <button className={primary} disabled={busy || (action === "edit" && !dirty)} onClick={save}>
-            {busy ? (zh ? "保存中…" : "Saving…") : zh ? "保存" : "Save"}
+          <button
+            className={control}
+            title={zh ? "撤销" : "Undo"}
+            disabled={!undo.current.length}
+            onClick={() => step(true)}
+          >
+            <Undo2 size={16} />
+          </button>
+          <button
+            className={control}
+            title={zh ? "重做" : "Redo"}
+            disabled={!redo.current.length}
+            onClick={() => step(false)}
+          >
+            <Redo2 size={16} />
+          </button>
+          <SheetColumns
+            options={titles}
+            visible={shown}
+            toggle={(k) => {
+              span(undefined);
+              show(shown.includes(k) ? shown.filter((x) => x !== k) : [...shown, k]);
+            }}
+          />
+          <button className={primary} disabled={!dirty} onClick={save}>
+            {skuDirty ? (zh ? "提交审核" : "Submit for review") : zh ? "保存" : "Save"}
           </button>
         </div>
       </div>
-      {action === "edit" && columns.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2">
-          <select className={control} value={column} onChange={(e) => target(e.target.value)}>
-            {columns.map((k) => (
-              <option key={k} value={k}>
-                {titles[k]}
+      {quick && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-panel px-4 py-2">
+          <label>
+            {zh ? "目标售价" : "Target"}{" "}
+            <select
+              className={control}
+              value={to}
+              onChange={(e) => {
+                destination(e.target.value);
+                if (e.target.value === source) choose(to);
+              }}
+            >
+              {markets.map((k) => (
+                <option key={k} value={k}>
+                  {titles[k + ":price"]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {mode !== "manual" && (
+            <label>
+              {zh ? "参考售价" : "Source"}{" "}
+              <select className={control} value={source} onChange={(e) => choose(e.target.value)}>
+                {markets.map((k) => (
+                  <option disabled={k === to && markets.length > 1} key={k} value={k}>
+                    {titles[k + ":price"]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <select
+            className={control}
+            value={mode}
+            onChange={(e) => {
+              method(e.target.value);
+              fill("");
+            }}
+          >
+            {markets.length > 1 && (
+              <option value="auto">
+                {base === unit
+                  ? zh
+                    ? "复制同币种商品价"
+                    : "Copy price"
+                  : zh
+                    ? "按汇率换算"
+                    : "Convert currency"}
               </option>
-            ))}
+            )}
+            <option value="percent">{zh ? "按百分比调价" : "Adjust by %"}</option>
+            <option value="manual">{zh ? "手动输入" : "Manual entry"}</option>
           </select>
-          <select className={control} value={mode} onChange={(e) => method(e.target.value)}>
-            <option value="set">{zh ? "设为" : "Set"}</option>
-            <option value="add">{zh ? "加减金额 / 数量" : "Add / subtract"}</option>
-            {column !== "stock" && <option value="percent">± %</option>}
-            {field === "compare" && <option value="clear">{zh ? "清除" : "Clear"}</option>}
-          </select>
-          {mode !== "clear" && (
-            <label className={control + " inline-flex items-center gap-2 focus-within:ring-1"}>
-              {column !== "stock" && mode !== "percent" && (
-                <span aria-hidden className="text-slate-500">
-                  {symbol}
-                </span>
-              )}
+          {mode !== "auto" && (
+            <label>
               <input
                 type="number"
-                className="w-24 outline-none"
-                aria-label="Amount"
+                className={control + " w-28"}
                 value={amount}
                 onChange={(e) => fill(e.target.value)}
-              />
-              {mode === "percent" && <span aria-hidden>%</span>}
+              />{" "}
+              {mode === "percent" ? "%" : unit || data.currency}
             </label>
           )}
-          {field === "price" && mode !== "set" && (
-            <label>
-              <input type="checkbox" checked={compare} onChange={(e) => both(e.target.checked)} />{" "}
-              {labels.compare}
-            </label>
-          )}
-          {column !== "stock" && (
-            <label>
-              <input type="checkbox" checked={tail} onChange={(e) => end(e.target.checked)} /> .99
-            </label>
-          )}
-          <button className={control} onClick={apply}>
-            {zh ? "应用到全部" : "Apply to all"}
+          <button disabled={skuDirty} className={primary} onClick={apply}>
+            {zh ? "填入" : "Fill"} {multi ? bottom - top + 1 : rows.length} {zh ? "行" : "rows"}
           </button>
         </div>
       )}
+      {shown.includes("sku") && (
+        <p className="px-4 py-2 text-xs text-slate-600">
+          {zh
+            ? "SKU 修改需单独提交审核，价格和库存请分开保存。"
+            : "Submit SKU edits separately for review from prices and stock."}
+        </p>
+      )}
       <div className="min-h-48 flex-1 scroll-pt-12 scroll-pl-40 overflow-auto md:scroll-pl-64">
-        <table className="w-full border-separate border-spacing-0 text-left text-sm tabular-nums [&_th]:border-b [&_th]:border-r [&_td]:border-b [&_td]:border-r [&_td]:border-line [&_th]:border-line">
+        <table className="w-max table-fixed border-separate border-spacing-0 text-left text-sm tabular-nums [&_th]:border-b [&_th]:border-r [&_td]:border-b [&_td]:border-r [&_td]:border-line [&_th]:border-line">
           <thead className="sticky top-0 z-20 bg-panel text-xs">
             <tr>
-              <th className="sticky left-0 bg-panel p-3 md:w-[32%]">
+              <th className="sticky left-0 bg-panel p-3 w-40 md:w-80">
                 {zh ? "产品 / 规格" : "Product / variant"}
               </th>
-              {action === "edit" ? (
-                <>
-                  {visible.map((k) => (
-                    <th key={k} className="whitespace-nowrap p-3 text-right">
-                      {titles[k]}
-                    </th>
-                  ))}
-                </>
-              ) : (
-                <th>{options[action]}</th>
-              )}
+              {visible.map((k) => (
+                <th key={k} className="w-48 min-w-48 max-w-48 p-3 text-right">
+                  {titles[k]}
+                </th>
+              ))}{" "}
             </tr>
           </thead>
           <tbody>
             {rows.map(({ row, p, old, values: v, name }, i) => (
               <tr key={row.id} className="group hover:bg-slate-50">
-                <td className="sticky left-0 z-10 w-40 min-w-40 max-w-40 bg-white px-3 py-2 group-hover:bg-slate-50 md:w-auto md:min-w-64 md:max-w-xs">
+                <td className="sticky left-0 z-10 w-40 min-w-40 max-w-40 bg-white px-3 py-2 group-hover:bg-slate-50 md:w-80 md:min-w-80 md:max-w-xs">
                   {lines(p)[0].id === row.id && (
                     <div className="flex items-center gap-2 font-medium">
                       <Package size={15} className="shrink-0 text-slate-500" />
@@ -510,161 +557,143 @@ function Sheet({
                   <div className="break-words text-xs text-slate-700 md:pl-6" title={name}>
                     {[row.option1_value, row.option2_value, row.option3_value].filter(Boolean).join(" / ")}
                   </div>
-                  <small className="block break-all text-slate-500 md:pl-6">{row.sku} </small>
-                </td>
-                {action === "edit" ? (
-                  <>
-                    {visible.map((k) => {
-                      const j = columns.indexOf(k);
-                      if (j < 0)
-                        return (
-                          <td
-                            key={k}
-                            className="min-w-36 bg-emerald-50/50 p-3 text-right font-medium text-emerald-900"
-                          >
-                            {v[k] ? symbols[k] + v[k] : "—"}
-                          </td>
-                        );
-                      return (
-                        <td key={k} className="min-w-36 p-0 text-right">
-                          <div className="group/cell relative flex items-center px-2 focus-within:ring-2 focus-within:ring-inset focus-within:ring-emerald-700">
-                            <label
-                              className={
-                                "flex flex-1 items-center gap-1 px-1 " +
-                                (old[k] !== v[k] ? "!bg-emerald-50" : "")
+                </td>{" "}
+                {visible.map((k) => {
+                  const j = columns.indexOf(k);
+                  if (j < 0)
+                    return (
+                      <td
+                        key={k}
+                        className="min-w-36 bg-emerald-50/50 p-3 text-right font-medium text-emerald-900"
+                      >
+                        {v[k] ? symbols[k] + v[k] : "—"}
+                      </td>
+                    );
+                  return (
+                    <td
+                      key={k}
+                      className={
+                        "w-48 min-w-48 max-w-48 p-0 text-right " + (inside(i, j) ? "bg-emerald-100" : "")
+                      }
+                      onMouseEnter={(e) => {
+                        if (e.buttons === 1 && range) span({ ...range, b: i, y: j });
+                      }}
+                    >
+                      <div className="group/cell relative flex items-center px-2 focus-within:ring-2 focus-within:ring-inset focus-within:ring-emerald-700">
+                        <label
+                          className={
+                            "flex flex-1 items-center gap-1 px-1 " +
+                            (old[k] !== v[k] && !inside(i, j) ? "!bg-emerald-50" : "")
+                          }
+                        >
+                          {k !== "stock" && (
+                            <span aria-hidden className="text-slate-500">
+                              {symbols[k]}
+                            </span>
+                          )}
+                          <input
+                            className="w-20 min-w-0 flex-1 bg-transparent py-3 text-right outline-none disabled:opacity-50"
+                            disabled={locked(k, row.id)}
+                            value={v[k]}
+                            aria-label={name + " " + titles[k]}
+                            onChange={(e) => {
+                              const n = { ...grid };
+                              span({ a: i, b: i, x: j, y: j });
+                              put(n, i, k, e.target.value);
+                              set(n);
+                            }}
+                            data-cell={i + ":" + j}
+                            onMouseDown={(e) => {
+                              if (e.button !== 0) return;
+                              if (e.shiftKey && range) {
+                                e.preventDefault();
+                                span({ ...range, b: i, y: j });
+                                return;
                               }
-                            >
-                              {k !== "stock" && (
-                                <span aria-hidden className="text-slate-500">
-                                  {symbols[k]}
-                                </span>
-                              )}
-                              <input
-                                className="w-20 min-w-0 flex-1 bg-transparent py-3 text-right outline-none disabled:opacity-50"
-                                disabled={k === "stock" && stocks[row.id] == null}
-                                value={v[k]}
-                                aria-label={name + " " + titles[k]}
-                                onChange={(e) => {
-                                  const n = { ...grid };
-                                  put(n, i, k, e.target.value);
-                                  set(n);
-                                }}
-                                data-cell={i + ":" + j}
-                                onFocus={(e) => e.currentTarget.select()}
-                                onKeyDown={(e) => {
-                                  if (e.nativeEvent.isComposing) return;
-                                  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-                                    e.preventDefault();
-                                    step(!e.shiftKey);
-                                    return;
-                                  }
-                                  const dy =
-                                    e.key === "Enter"
-                                      ? e.shiftKey
-                                        ? -1
-                                        : 1
-                                      : e.key === "ArrowUp"
-                                        ? -1
-                                        : e.key === "ArrowDown"
-                                          ? 1
-                                          : 0;
-                                  const el = e.currentTarget;
-                                  const dx =
-                                    e.key === "ArrowLeft" && el.selectionStart === 0
-                                      ? -1
-                                      : e.key === "ArrowRight" && el.selectionEnd === el.value.length
-                                        ? 1
-                                        : 0;
-                                  if (!dx && !dy) return;
-                                  e.preventDefault();
-                                  const next = el
-                                    .closest("table")
-                                    ?.querySelector<HTMLInputElement>(
-                                      '[data-cell="' + (i + dy) + ":" + (j + dx) + '"]',
-                                    );
-                                  if (next && !next.disabled) {
-                                    next.focus({ preventScroll: true });
-                                    next.scrollIntoView({ block: "center", inline: "center" });
-                                  }
-                                }}
-                                onPaste={(e) => {
-                                  const text = e.clipboardData.getData("text");
-                                  if (!/[\t\n]/.test(text)) return;
-                                  e.preventDefault();
-                                  const n = { ...grid };
-                                  text
-                                    .trimEnd()
-                                    .split(/\r?\n/)
-                                    .forEach((line, x) =>
-                                      line
-                                        .split("\t")
-                                        .forEach((value, y) => put(n, i + x, columns[j + y], value)),
-                                    );
-                                  set(n);
-                                }}
-                              />
-                            </label>
-                            {i < rows.length - 1 && (
-                              <button
-                                tabIndex={-1}
-                                className="absolute left-7 text-slate-500 hover:text-emerald-800 md:opacity-0 md:group-hover/cell:opacity-100 md:group-focus-within/cell:opacity-100"
-                                title={
-                                  k.endsWith(":shipping")
-                                    ? zh
-                                      ? "向下填充运费（同一商品全部规格共用）"
-                                      : "Fill down delivery for all variants of affected products"
-                                    : zh
-                                      ? `将${titles[k]}填充到下方所有行`
-                                      : `Fill ${titles[k]} into all rows below`
-                                }
-                                onClick={() => {
-                                  const n = { ...grid };
-                                  for (let x = i + 1; x < rows.length; x++) put(n, x, k, v[k]);
-                                  set(n);
-                                }}
-                              >
-                                <ArrowDown size={15} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      );
-                    })}
-                  </>
-                ) : (
-                  <td className="p-2">
-                    {action === "review" ? (
-                      <div className="flex flex-wrap gap-2">
-                        <input
-                          className={control}
-                          placeholder="SKU"
-
-                          value={skus[row.id] ?? row.sku ?? ""}
-                          onChange={(e) => setSkus({ ...skus, [row.id]: e.target.value })}
-                        />
-                        {row.id === lines(p)[0].id && (
-                          <textarea
-                            className={control + " flex-1"}
-
-                            placeholder={zh ? "产品描述" : "Overview"}
-                            value={descriptions[p.id] ?? p.description_data?.overview?.join("\n") ?? ""}
-                            onChange={(e) => describe({ ...descriptions, [p.id]: e.target.value })}
+                              span({ a: i, b: i, x: j, y: j });
+                            }}
+                            onFocus={(e) => {
+                              e.currentTarget.select();
+                              span({ a: i, b: i, x: j, y: j });
+                            }}
+                            onCopy={(e) => {
+                              if (!multi && e.currentTarget.selectionStart !== e.currentTarget.selectionEnd)
+                                return;
+                              e.preventDefault();
+                              e.clipboardData.setData(
+                                "text/plain",
+                                multi && inside(i, j)
+                                  ? rows
+                                      .slice(top, bottom + 1)
+                                      .map((r) =>
+                                        columns
+                                          .slice(left, right + 1)
+                                          .map((key) => r.values[key])
+                                          .join("\t"),
+                                      )
+                                      .join("\n")
+                                  : v[k],
+                              );
+                            }}
+                            onPaste={(e) => {
+                              e.preventDefault();
+                              paste(i, j, e.clipboardData.getData("text/plain"));
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing) return;
+                              if ((e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase())) {
+                                e.preventDefault();
+                                step(e.key.toLowerCase() === "z" && !e.shiftKey);
+                                return;
+                              }
+                              if (e.key === "Escape") {
+                                span(undefined);
+                                return;
+                              }
+                              if (e.shiftKey && range && e.key.startsWith("Arrow")) {
+                                e.preventDefault();
+                                const b =
+                                    range.b + Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp"),
+                                  y =
+                                    range.y + Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
+                                if (rows[b] && columns[y]) span({ ...range, b, y });
+                                return;
+                              }
+                              const dy =
+                                e.key === "Enter"
+                                  ? e.shiftKey
+                                    ? -1
+                                    : 1
+                                  : e.key === "ArrowUp"
+                                    ? -1
+                                    : e.key === "ArrowDown"
+                                      ? 1
+                                      : 0;
+                              const el = e.currentTarget;
+                              const dx =
+                                e.key === "ArrowLeft" && el.selectionStart === 0
+                                  ? -1
+                                  : e.key === "ArrowRight" && el.selectionEnd === el.value.length
+                                    ? 1
+                                    : 0;
+                              if (!dx && !dy) return;
+                              e.preventDefault();
+                              const next = el
+                                .closest("table")
+                                ?.querySelector<HTMLInputElement>(
+                                  '[data-cell="' + (i + dy) + ":" + (j + dx) + '"]',
+                                );
+                              if (next && !next.disabled) {
+                                next.focus({ preventScroll: true });
+                                next.scrollIntoView({ block: "center", inline: "center" });
+                              }
+                            }}
                           />
-                        )}
+                        </label>
                       </div>
-                    ) : action === "remove" ? (
-                      p.market_pricing?.[country] ? (
-                        country
-                      ) : (
-                        "-"
-                      )
-                    ) : p.vendor_paused === (action === "pause") ? (
-                      "-"
-                    ) : (
-                      options[action]
-                    )}
-                  </td>
-                )}
+                    </td>
+                  );
+                })}{" "}
               </tr>
             ))}
           </tbody>

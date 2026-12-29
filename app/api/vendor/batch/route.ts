@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normaliseDescriptionData, normaliseOverviewLines } from "@/lib/product-description";
+import { normaliseDescriptionData } from "@/lib/product-description";
 import { after } from "next/server";
 import { requireVendorApi } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -20,9 +20,8 @@ const schema = z.discriminatedUnion("action", [
         z.object({
           id: z.uuid(),
           version: z.string(),
-          overview: z.string().trim().min(1).max(5000).optional(),
-          skus: z.record(z.uuid(), z.string().trim().min(1).max(100)),
-        }),
+          skus: z.record(z.uuid(), z.string().trim().min(1).max(100)).refine(skus => Object.keys(skus).length > 0),
+        }).strict(),
       )
       .min(1)
       .max(100),
@@ -87,12 +86,11 @@ export async function POST(req: Request) {
         )
           throw Error("Refresh / 请刷新");
         const description_data = normaliseDescriptionData(p.description_data);
-        if (item.overview) description_data.overview = normaliseOverviewLines(item.overview);
         return {
           product_id: p.id,
           vendor_id: vendor,
           request_type: "edit",
-          reason: "Bulk edit · SKU / Overview",
+          reason: "Bulk edit · SKU",
           proposed_data: {
             title: p.title,
             price: p.price,
