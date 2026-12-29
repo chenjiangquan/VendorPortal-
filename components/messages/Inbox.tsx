@@ -1,4 +1,5 @@
 "use client";
+import { Replies } from "./Replies";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Factory, Inbox as InboxIcon, MailPlus, Tag, MessageSquare, Search, Send, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
@@ -98,6 +99,7 @@ export function Inbox({side,product,contact,single=false}:{side:Side;product?:st
     <div className={side!=="buyer" ? "grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] overflow-hidden bg-white md:grid-cols-[clamp(220px,28%,380px)_minmax(0,1fr)]" : "grid min-h-[520px] overflow-hidden rounded-lg border border-line bg-white md:grid-cols-[minmax(215px,32%)_1fr]"}>
       <aside className={(peer&&!directory?"hidden md:block ":"")+"min-w-0 border-r border-line "+(side!=="buyer"?"min-h-0 overflow-y-auto":"")}>
         <header className="sticky top-0 flex min-h-16 items-center justify-between gap-2 border-b border-line bg-white p-4"><strong>{directory?"Find a supplier":tr("inbox.conversations")}</strong>
+          {side==="vendor"&&<Replies/>}
           {side==="buyer"&&<button disabled={!ready} aria-label={directory?"Back to conversations":"New message"} title={directory?"Back to conversations":"New message"} className="rounded p-2 hover:bg-panel disabled:opacity-40" onClick={()=>setDirectory(!directory)}>{directory?<X size={20}/>:<MailPlus size={20}/>}</button>}</header>
         {side==="vendor"&&<div className="flex flex-wrap items-center gap-2 border-b border-line p-3 text-sm">
           <button aria-pressed={onlyUnread} onClick={()=>filterUnread(!onlyUnread)} className="rounded-lg border border-line px-3 py-1.5 aria-pressed:bg-neutral-200">{zh?"只看未读":"Unread only"}</button>
@@ -114,7 +116,7 @@ export function Inbox({side,product,contact,single=false}:{side:Side;product?:st
             <p className="mt-1 truncate text-sm text-slate-500">{v.preview}</p>
             {v.tags?.map(t=><span key={t} className="mr-1 inline-block max-w-full break-all rounded bg-emerald-50 px-2 text-xs text-emerald-900">{t}</span>)}
             {v.support&&<small className="mr-2 font-medium text-emerald-800">{tr("chat.vendor")}</small>}
-            {side!=="buyer"&&v.sender!==side&&<small className="text-amber-800">{tr("inbox.awaiting")}</small>}
+            {side!=="buyer"&&(v.sender!==side||(side==="vendor"&&v.preview.startsWith("[Auto-reply] ")))&&<small className="text-amber-800">{tr("inbox.awaiting")}</small>}
           </button>)}
           {ready&&!filtered.length&&<p className="p-4 text-sm text-slate-500">{tr("inbox.empty")}</p>}</>}
       </aside>
@@ -201,7 +203,14 @@ function Conversation({side,peer,attachment,onRemove,onBack,onChange,tr,tools}:{
           <strong className="mb-1 block text-xs">{tr("chat.automatic")}</strong>{tr("chat.busy")}
         </div>}
       </Fragment>)}<div ref={end}/></div>
-    <form className="space-y-2 border-t border-line p-4" onSubmit={async e=>{e.preventDefault();if(!draft.trim()||busy)return;setBusy(true);err("");
+    {side==="vendor"&&!widget&&<div className="border-t border-line px-4 pt-2"><Replies insert={text=>{
+      const next=draft?draft+"\n"+text:text;
+      if(next.length>4000||busy)return false;
+      setDraft(next);
+      requestAnimationFrame(()=>document.getElementById(inputId)?.focus());
+      return true;
+    }}/></div>}
+    <form className={side==="vendor"&&!widget?"space-y-2 px-4 pb-4 pt-2":"space-y-2 border-t border-line p-4"} onSubmit={async e=>{e.preventDefault();if(!draft.trim()||busy)return;setBusy(true);err("");
       try{await api(side,"send",{...target,body:draft.trim(),...(attachment?{product:attachment.handle}:{})},true);
         setDraft("");onRemove();onChange?.();bump(v=>v+1);
       }catch(e){err((e as Error).message);}finally{setBusy(false);}

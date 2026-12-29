@@ -61,6 +61,7 @@ export function Progress({ onDone }: { onDone?: () => void }) {
   if (!current || !states.length) return null;
   const failed = states.filter((x) => x === "failed").length,
     done = states.filter((x) => x === "done").length;
+  if (done === states.length) return null;
   return (
     <div role="status" className="my-3 flex flex-wrap items-center gap-3 text-sm">
       {zh ? "最近一次批量操作" : "Latest batch"}
