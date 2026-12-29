@@ -10,7 +10,6 @@ select cron.schedule('portal-product-check','35 2 * * *',$task$
  and not exists(select from public.product_jobs where product_id=p.id and state='failed'
  and created_at=(select max(created_at) from public.product_jobs where product_id=p.id))
  on conflict do nothing;
- delete from public.product_jobs where kind='audit' and state='done' and created_at<now()-interval '7 days';
 $task$);
 select cron.schedule('portal-product-worker','* * * * *',$task$
  select net.http_post(url:='https://vendors.directsourcehome.com/api/cron/products',
