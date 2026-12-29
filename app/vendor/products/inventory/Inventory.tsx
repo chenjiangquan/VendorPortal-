@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { RefreshCw, Check } from "lucide-react";
+import { RefreshCw, Check, Search, MapPin, Download, Upload, History } from "lucide-react";
 import { toast } from "sonner";
 import { download, readSheet } from "@/lib/workbook";
 import { useI18n } from "@/lib/i18n";
@@ -11,7 +11,8 @@ type Data = {
   rows: Row[];
   history: { created_at: string; metadata: Row & { before: number } }[];
 };
-const button = "rounded-md border border-line bg-white px-3 py-2 text-sm hover:bg-panel disabled:opacity-50";
+const button =
+  "inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-sm! font-medium! hover:bg-panel disabled:opacity-50";
 const url = "/api/vendor/inventory";
 export function Inventory() {
   const { language, t } = useI18n();
@@ -32,7 +33,8 @@ export function Inventory() {
   ];
   const visible = rows.filter(
     (r) =>
-      (!filter || level(r) === filter) && (r.title + " " + r.sku).toLowerCase().includes(search.toLowerCase()),
+      (!filter || level(r) === filter) &&
+      (r.title + " " + r.sku).toLowerCase().includes(search.toLowerCase()),
   );
   const changed = rows.filter((r) => edits[r.id] !== undefined && edits[r.id] !== r.stock);
   async function refresh() {
@@ -64,7 +66,13 @@ export function Inventory() {
       for (let i = 0; i < changed.length; i += 10) {
         const changes = changed
           .slice(i, i + 10)
-          .map((r) => ({ id: r.id, productId: r.productId, item: r.item, before: r.stock, stock: values[r.id] }));
+          .map((r) => ({
+            id: r.id,
+            productId: r.productId,
+            item: r.item,
+            before: r.stock,
+            stock: values[r.id],
+          }));
         const res = await fetch(url, {
           method: "POST",
           body: JSON.stringify({ location: data?.location.locationId, changes }),
@@ -117,10 +125,18 @@ export function Inventory() {
     }
   }
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm">
+    <fieldset disabled={busy} className="min-w-0 space-y-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <strong className="mr-auto">{data?.location.name || data?.location.locationId}</strong>
-        <button className={button} title="Refresh" onClick={refresh}>
+        <strong className="mr-auto flex items-center gap-2 break-all font-medium">
+          <MapPin size={16} />
+          {data?.location.name || data?.location.locationId}
+        </strong>
+        <button
+          className={button}
+          title={tr("Refresh", "刷新")}
+          aria-label={tr("Refresh", "刷新")}
+          onClick={refresh}
+        >
           <RefreshCw size={16} className={busy ? "animate-spin" : ""} />
         </button>
         <button
@@ -134,10 +150,10 @@ export function Inventory() {
             ])
           }
         >
-          {tr("Export Excel", "导出 Excel")}
+          <Download size={15} /> {tr("Export Excel", "导出 Excel")}
         </button>
         <label className={button + (changed.length || !data ? " opacity-50" : " cursor-pointer")}>
-          {tr("Import Excel", "导入 Excel")}
+          <Upload size={15} /> {tr("Import Excel", "导入 Excel")}
           <input
             disabled={!!changed.length || !data}
             hidden
@@ -151,7 +167,7 @@ export function Inventory() {
         </label>
         {changed.length > 0 && (
           <button
-            className="flex items-center gap-2 rounded-md bg-[#103f27] px-4 py-2 text-white"
+            className="flex items-center gap-2 rounded-lg bg-neutral-800 px-3 py-1.5 text-white"
             onClick={() => save(edits)}
           >
             <Check size={16} />
@@ -164,9 +180,13 @@ export function Inventory() {
           <button
             key={i}
             onClick={() => setFilter(i)}
-            className={filter === i ? "rounded-md bg-ink px-3 py-2 text-white" : button}
+            aria-pressed={filter === i}
+            className={button + " aria-pressed:bg-neutral-200 aria-pressed:text-neutral-950"}
           >
-            {l} ({i ? rows.filter((r) => level(r) === i).length : rows.length})
+            {l}{" "}
+            <span className="text-xs tabular-nums text-neutral-600">
+              {i ? rows.filter((r) => level(r) === i).length : rows.length}
+            </span>
           </button>
         ))}
       </div>
@@ -176,16 +196,20 @@ export function Inventory() {
           "导入后会立即将 New Stock 同步至 Shopify，留空的行不会更新。",
         )}
       </p>
-      <input
-        type="search"
-        placeholder={tr("Product or SKU", "搜索产品或 SKU")}
-        className={button + " w-full"}
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-      />
-      <div className="overflow-auto rounded-lg border border-line bg-white">
-        <table className="w-full whitespace-nowrap text-left">
-          <thead className="bg-panel">
+      <label className="flex h-10 items-center gap-2 rounded-full border border-line px-4 text-neutral-500 shadow-sm focus-within:ring-1 focus-within:ring-neutral-500">
+        <Search size={17} aria-hidden />
+        <input
+          aria-label={tr("Product or SKU", "搜索产品或 SKU")}
+          type="search"
+          placeholder={tr("Product or SKU", "搜索产品或 SKU")}
+          className="min-w-0 flex-1 text-sm! text-neutral-900 outline-none"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </label>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] border-separate border-spacing-0 whitespace-nowrap text-left text-neutral-900">
+          <thead className="text-[13px] text-neutral-600">
             <tr>
               {[
                 t("nav.products"),
@@ -194,26 +218,29 @@ export function Inventory() {
                 tr("New stock", "新库存"),
                 t("product.status"),
               ].map((h) => (
-                <th className="p-3" key={h}>
+                <th
+                  className="bg-neutral-100 px-3 py-2 font-medium first:rounded-l-lg last:rounded-r-lg"
+                  key={h}
+                >
                   {h}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="[&_td]:border-b [&_td]:border-neutral-100 [&_td]:px-3 [&_td]:py-2">
             {visible.map((r) => (
-              <tr key={r.id} className="border-t border-line">
-                <td className="max-w-md whitespace-normal p-3">{r.title}</td>
-                <td className="p-3">{r.sku}</td>
-                <td className="p-3">{r.stock ?? "-"}</td>
-                <td className="p-3">
+              <tr key={r.id} className="hover:bg-neutral-50">
+                <td className="max-w-md whitespace-normal break-words font-medium">{r.title}</td>
+                <td className="tabular-nums">{r.sku}</td>
+                <td className="tabular-nums">{r.stock ?? "-"}</td>
+                <td className="tabular-nums">
                   {r.stock !== null && (
                     <>
                       <input
                         aria-label={r.title}
                         type="number"
                         min="0"
-                        className={button + " w-28"}
+                        className="w-24 rounded-lg border border-line px-2 py-1.5 text-right tabular-nums focus-ring"
                         value={edits[r.id] ?? ""}
                         onChange={(e) => {
                           const next = { ...edits };
@@ -223,14 +250,30 @@ export function Inventory() {
                           setEdits(next);
                         }}
                       />
-                      <button className="ml-2 underline" onClick={() => setEdits({ ...edits, [r.id]: 0 })}>
+                      <button
+                        className="ml-2 text-xs! text-neutral-600 hover:underline"
+                        onClick={() => setEdits({ ...edits, [r.id]: 0 })}
+                      >
                         {tr("Set to 0", "置零")}
                       </button>
                     </>
                   )}
                 </td>
-                <td className={"p-3 " + (level(r) > 1 ? "text-red-700" : "text-emerald-800")}>
-                  {labels[level(r)]}
+                <td>
+                  <span
+                    className={
+                      "rounded-md px-2 py-1 text-xs font-medium " +
+                      [
+                        "",
+                        "bg-lime-200 text-green-950",
+                        "bg-amber-100 text-amber-900",
+                        "bg-red-100 text-red-800",
+                        "bg-neutral-100 text-neutral-600",
+                      ][level(r)]
+                    }
+                  >
+                    {labels[level(r)]}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -243,7 +286,10 @@ export function Inventory() {
         )}
       </div>
       <details>
-        <summary className="cursor-pointer font-medium">{tr("Recent changes", "最近库存变更")}</summary>
+        <summary className="cursor-pointer py-2 font-medium">
+          <History className="mr-2 inline" size={16} />
+          {tr("Recent changes", "最近库存变更")}
+        </summary>
         {data?.history?.map((h) => (
           <p className="border-b py-2" key={h.created_at}>
             {new Date(h.created_at).toLocaleString(language)} · {h.metadata.sku || h.metadata.title} ·{" "}

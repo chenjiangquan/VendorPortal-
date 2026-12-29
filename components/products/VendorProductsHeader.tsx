@@ -48,7 +48,7 @@ export function VendorProductsHeader({
             key={value}
             href={statusHref(value, sort, direction)}
             aria-current={activeStatus === value ? "page" : undefined}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-medium ${activeStatus === value ? "bg-neutral-200 text-neutral-950" : "text-neutral-600 hover:bg-neutral-100"}`}
+            className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line px-3 py-1 text-sm font-medium ${activeStatus === value ? "bg-neutral-200 text-neutral-950" : "text-neutral-600 hover:bg-neutral-100"}`}
           >
             {t(labelKey)}
             {(value === "draft" || value === "submitted") && counts[value] > 0 && (
@@ -65,7 +65,7 @@ export function VendorProductsHeader({
             setOpen(true);
             dialog.current?.showModal();
           }}
-          className="flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-1.5 text-sm! font-medium! shadow-sm"
+          className="flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-1.5 text-sm! font-medium!"
         >
           <Upload size={16} />
           {t("nav.import")}

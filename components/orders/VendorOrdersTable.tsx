@@ -72,7 +72,7 @@ export function VendorOrdersTable({ orders, open }: { orders: Order[]; open: boo
             key={String(isOpen)}
             href={isOpen ? "/vendor/orders?status=open" : "/vendor/orders"}
             aria-current={isOpen === open ? "page" : undefined}
-            className="inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-neutral-600 hover:bg-neutral-100 aria-[current=page]:bg-neutral-200 aria-[current=page]:text-neutral-950"
+            className="inline-flex min-h-8 items-center rounded-lg border border-line px-3 py-1 text-neutral-600 hover:bg-neutral-100 aria-[current=page]:bg-neutral-200 aria-[current=page]:text-neutral-950"
           >
             {t(isOpen ? "overview.open" : "product.filterAll")}
           </Link>

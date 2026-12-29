@@ -58,3 +58,9 @@ button:disabled {
   border-color: #111827;
   box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.14);
 }
+
+/* Keep neutral action outlines consistent without changing destructive or focus states. */
+:where(button, a, label, summary).border:not(:focus-visible):not(:disabled):is(.border-line, .border-neutral-200, .border-gray-200, .border-slate-200, .border-slate-300) {
+  border-width: 1px;
+  border-color: #dedfe2;
+}

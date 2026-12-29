@@ -6,7 +6,8 @@ import { buyerSession, handlePattern, publicProduct, portalOrigin, storefrontOri
 import { syncBuyerCustomer } from "@/lib/enquiry-customer";
 import { shopifyGraphQL } from "@/lib/shopify";
 
-const input = z.object({ task: z.enum(["threads","unread","directory","contact","resolve","history","read","send","logout"]),
+const input = z.object({ task: z.enum(["tags","remind","dismiss","threads","unread","directory","contact","resolve","history","read","send","logout"]),
+  tags: z.array(z.string().trim().min(1).max(24)).max(10).optional(),
   chat: z.literal("1").optional(), badges: z.literal("1").optional(),
   peer: z.uuid().optional(), product: z.string().regex(handlePattern).optional(),
   body: z.string().trim().min(1).max(4000).optional(), cursor: z.coerce.number().int().positive().safe().optional(),
@@ -21,9 +22,12 @@ async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }
   const parsed = input.safeParse(post ? await req.json().catch(() => null) : Object.fromEntries(req.nextUrl.searchParams));
   if (!parsed.success) return reply({ error: "Invalid message request." }, 400);
   const { task, peer, product, cursor, q, body, chat, badges } = parsed.data;
+  const organize=["tags","remind","dismiss"].includes(task);
+  if ((organize && (side!=="vendor" || !peer || !post)) || (task==="tags") !== !!parsed.data.tags)
+    return reply({error:"Invalid operation."},400);
   if ((chat && (side === "buyer" || product || (side === "vendor" && peer) || !["history","send","read"].includes(task))) ||
       (badges && (side === "buyer" || task !== "unread"))) return reply({error:"Invalid channel."},400);
-  if (post !== ["read","send","logout"].includes(task) || (task === "send" && !body) ||
+  if (post !== (organize || ["read","send","logout"].includes(task)) || (task === "send" && !body) ||
     (["send","history","read"].includes(task) && !peer && !(chat && side === "vendor")) || (task === "read" && !cursor) ||
     (task === "resolve" && !product) || (product && (!["resolve","send"].includes(task) || side !== "buyer")) ||
     (side !== "buyer" && ["directory","logout","contact","resolve"].includes(task))) return reply({ error: "Invalid operation." }, 400);
@@ -42,7 +46,7 @@ async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }
     const card = product ? await publicProduct(product) : null;
     if (product && !card) return reply({ error: "This product is unavailable." }, 404);
     const db = createAdminClient();
-    const args = { actor: user.id, side, task, peer: peer ?? null, note: body ?? null, cursor_id: cursor ?? null };
+    const args = { actor: user.id, side, task: organize?"threads":task, peer: peer ?? null, note: body ?? null, cursor_id: cursor ?? null };
     const support = () => db.rpc("vendor_support_box", args);
     const combined = badges || (side === "admin" && task === "threads");
     const [{ data, error }, extra] = await Promise.all([
@@ -55,6 +59,31 @@ async function handle(req: NextRequest, ctx: { params: Promise<{side: string}> }
         "22023":[400,"Supplier or product unavailable."], P0429:[429,"Please wait a minute before sending another message."] };
       const [status,message] = mapped[error.code] ?? [503,"Messages are temporarily unavailable."];
       console.warn("Inbox request failed", { task, code: error.code }); return reply({error:message},status);
+    }
+    if(side==="vendor" && !chat && (organize || task==="threads" || task==="unread")){
+      const prefix="inbox:"+user.id+":";
+      type Thread={id:string;unread:number};
+      if(organize){
+        if(!data.some((t:Thread)=>t.id===peer))return reply({error:"Conversation unavailable."},403);
+        const key=prefix+(task==="tags"?"tags:":"flag:")+peer;
+        const value=task==="tags"?[...new Set(parsed.data.tags)]:true;
+        if(task==="dismiss" || (Array.isArray(value)&&!value.length))
+          await db.from("app_settings").delete().eq("key",key).throwOnError();
+        else await db.from("app_settings").upsert({key,value}).throwOnError();
+        return reply({ok:true});
+      }
+      const {data:prefs}=await db.from("app_settings").select("key,value")
+        .like("key",prefix+(task==="unread"?"flag:":"")+"%").throwOnError();
+      const flags=new Map(prefs.map(p=>[p.key.slice(prefix.length),p.value]));
+      if(task==="threads")return reply(data.map((t:Thread)=>({
+        ...t,tags:flags.get("tags:"+t.id)??[],reminder:flags.has("flag:"+t.id),
+        unread:t.unread || Number(flags.has("flag:"+t.id))
+      })));
+      if(flags.size){
+        const {data:threads}=await db.rpc("message_box",{...args,task:"threads",card:null,search_term:""}).throwOnError();
+        const inbox=Number(data)+threads.filter((t:Thread)=>!t.unread&&flags.has("flag:"+t.id)).length;
+        return badges?reply({inbox,support:Number(extra?.data??0)}):badge(inbox);
+      }
     }
     if (extra?.error) console.warn("Support inbox unavailable", {code:extra.error.code});
     if (badges) return reply({inbox:Number(data), support:Number(extra?.data ?? 0)});
