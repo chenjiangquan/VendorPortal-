@@ -129,3 +129,15 @@ test("quick quotes use per-variant tiers and reject changed fees", () => {
   assert.deepEqual(variants.map(v=>result.CA.items[priceKey(v)].shipping),["30","0"]);
   assert.throws(()=>plan(product,change,{...settings,CA:{...rule,shipping:"10"}}));
 });
+test("save countries together with shared stock and validate each market", () => {
+  const a = {country:"US", rows:[{id,price:"510"}]};
+  const b = {country:"CA", rows:[{id,price:"600",expectedShipping:"70"}]};
+  const patch = apply({markets:[a,b],rows:[{id,stock:9,before:2}]});
+  assert.equal(patch.stock,9);
+  assert.equal(delivered(patch.markets.US.items[key]),"560.00");
+  assert.equal(delivered(patch.markets.CA.items[key]),"670.00");
+  for (const bad of [a,{...b,country:"GB"},{...b,rows:[]},{...b,rows:[{id,stock:2}]},
+    {...b,rows:[{id,price:"600",expectedShipping:"0"}]}])
+    assert.throws(()=>apply({markets:[a,bad]}));
+  assert.equal(us.items[key].price,"500");
+});

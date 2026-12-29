@@ -141,17 +141,17 @@ export function MarketSettings({ initial, onSaved, coverage }: { coverage:Return
     } catch { toast.error(zh ? "保存失败，请重试" : "Could not save markets"); }
     finally { saving(false); }
   }
-  return <div className="max-w-4xl">
+  return <div className="w-full">
     {editing && <ShippingRules code={editing} rule={settings[editing]} close={()=>edit("")} apply={value=>{set({...settings,[editing]:value});edit("")}}/>}
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">{zh ? "新商品销售国家" : "Countries for new products"} ({enabledCount}/{orderedCountries.length})</h2>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} onClick={toggleAll}
-          className="flex items-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-medium text-[#103f27] disabled:opacity-50">
+          className="flex items-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-[15px]! leading-6! font-medium text-[#103f27] disabled:opacity-50">
           {allOn ? <MinusCircle className="size-4" aria-hidden="true" /> : <CheckCheck className="size-4" aria-hidden="true" />}
           {allOn ? (zh ? "关闭全部" : "Disable all") : (zh ? "全部开启" : "Enable all")}{(query || filter !== "all") && ` (${orderedCountries.length})`}
         </button>
-        <button type="button" disabled={busy} onClick={save} className="rounded-md bg-[#103f27] px-4 py-2 text-sm text-white disabled:opacity-60">{zh ? "保存设置" : "Save changes"}</button>
+        <button type="button" disabled={busy} onClick={save} className="rounded-md bg-[#103f27] px-4 py-2 text-[15px]! leading-6! text-white disabled:opacity-60">{zh ? "保存设置" : "Save changes"}</button>
       </div>
     </div>
     <p className="mb-3 text-sm text-amber-800">{availableCountries.length
@@ -164,18 +164,18 @@ export function MarketSettings({ initial, onSaved, coverage }: { coverage:Return
         </select>
       </label>
       <Amount label={zh ? "批量设置默认单件运费" : "Default delivery per item"} value={amount} change={setAmount} currency={unit} yen={unit==="JPY"} disabled={busy} />
-      <button type="button" className="rounded-md border border-line px-3 py-2 text-sm font-medium disabled:opacity-50"
+      <button type="button" className="rounded-md border border-line px-3 py-2 text-[15px]! leading-6! font-medium disabled:opacity-50"
         disabled={busy || !amount} onClick={()=>applyShipping(group, amount)}>
         {zh ? `应用到全部 ${unit} 国家 (${group.length})` : `Apply to all ${unit} countries (${group.length})`}
       </button>
-      <button type="button" className="rounded-md border border-line px-3 py-2 text-sm font-medium text-[#103f27] disabled:opacity-50"
+      <button type="button" className="rounded-md border border-line px-3 py-2 text-[15px]! leading-6! font-medium text-[#103f27] disabled:opacity-50"
         disabled={busy} onClick={()=>applyShipping(enabled, "0")}>
         {zh ? "已开启国家全部包邮" : "Free delivery for all enabled countries"} ({enabledCount})
       </button>
     </div>}
     <div className="mb-3 flex flex-wrap items-center gap-2">
       {["all","on","off"].map((key,i)=><button type="button" key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}
-        className="rounded-md border border-line bg-white px-3 py-2 text-sm aria-pressed:bg-[#103f27] aria-pressed:text-white">
+        className="rounded-md border border-line bg-white px-3 py-2 text-[15px]! leading-6! aria-pressed:bg-[#103f27] aria-pressed:text-white">
         {(zh ? ["全部","已开启","未开启"] : ["All","Enabled","Disabled"])[i]} ({[orderedCountries.length,enabledCount,orderedCountries.length-enabledCount][i]})
       </button>)}
     <input type="search" className={field + " mt-0 flex-1 basis-52"} value={search} onChange={e=>setSearch(e.target.value)}
@@ -211,7 +211,7 @@ export function MarketSettings({ initial, onSaved, coverage }: { coverage:Return
           </div>}
           {row.enabled && <div className="flex items-center gap-3 text-sm">
             <span className="text-xs text-slate-600">{row.tiers?.length ? (zh ? `分档运费 · ${row.tiers.length+1} 档` : `${row.tiers.length+1} delivery tiers`) : row.shipping ? (Number(row.shipping)===0 ? (zh?"包邮":"Free delivery") : row.shipping+" "+currency) : (zh?"未设置运费":"Delivery not set")}</span>
-            <button type="button" disabled={busy} aria-invalid={validate && !row.shipping} onClick={()=>edit(code)} className="rounded-md border border-line bg-white px-4 py-2 font-medium text-[#103f27] hover:bg-panel aria-invalid:border-red-600">{zh?"设置":"Set delivery"}</button>
+            <button type="button" disabled={busy} aria-invalid={validate && !row.shipping} onClick={()=>edit(code)} className="rounded-md border border-line bg-white px-4 py-2 text-[13px]! leading-5! font-medium text-[#103f27] hover:bg-panel aria-invalid:border-red-600">{zh?"设置":"Set delivery"}</button>
           </div>}
         </div>;
       })}

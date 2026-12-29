@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SheetColumns } from "./SheetColumns";
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -216,6 +217,11 @@ function Editor({
     base = currencies[from],
     same = base === unit,
     pair = base + "/" + unit;
+  const [hidden, hide] = useState<string[]>([]);
+  const visibleSources = sources.filter((k) => !hidden.includes(k));
+  const sourceTitles = Object.fromEntries(
+    sources.map((k) => [k, names.of(k) + " " + (zh ? "售价" : "price") + " " + currencies[k]]),
+  );
   const action = method || (same ? "copy" : "fx");
   useEffect(() => {
     if (!base || same) return;
@@ -286,25 +292,10 @@ function Editor({
         <p>{zh ? "暂无可用的来源报价" : "No source quotes available"}</p>
       ) : (
         <>
-          <div className="grid max-w-3xl gap-3 sm:grid-cols-2">
-            <label>
-              {zh ? "参考国家" : "Price source"}
-              <select
-                className={field}
-                value={from}
-                onChange={(e) => {
-                  choose(e.target.value);
-                  mode("");
-                  select([]);
-                }}
-              >
-                {sources.map((k) => (
-                  <option key={k} value={k}>
-                    {names.of(k)} · {currencies[k]}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="flex flex-wrap items-end gap-3">
+            <p className="mr-auto py-2">
+              {zh ? "参考国家" : "Price source"} · {names.of(from)} ({base})
+            </p>
             <label>
               {zh ? "快速定价" : "Pricing method"}
               <select className={field} value={action} onChange={(e) => mode(e.target.value)}>
@@ -332,6 +323,12 @@ function Editor({
                 />
               </label>
             )}
+            <SheetColumns
+              options={sourceTitles}
+              visible={visibleSources}
+              locked={from}
+              toggle={(k) => hide(hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k])}
+            />
           </div>
           {!same && (
             <p className="mt-2 text-xs" role="status">
@@ -375,11 +372,26 @@ function Editor({
                       {zh ? "产品" : "Product"}
                     </label>
                   </th>
-                  <th>
-                    {zh ? "参考价" : "Source"} ({base})
-                  </th>
-                  <th>
-                    {zh ? "商品价" : "Price"} ({unit})
+                  {visibleSources.map((k) => (
+                    <th key={k} className="whitespace-nowrap">
+                      <label className="cursor-pointer">
+                        <input
+                          type="radio"
+                          name="source"
+                          className="accent-emerald-800"
+                          checked={from === k}
+                          onChange={() => {
+                            choose(k);
+                            mode("");
+                            select([]);
+                          }}
+                        />{" "}
+                        {sourceTitles[k]}
+                      </label>
+                    </th>
+                  ))}
+                  <th className="whitespace-nowrap">
+                    {names.of(target)} {zh ? "商品价" : "Price"} ({unit})
                   </th>
                   <th>
                     {zh ? "运费" : "Delivery"} ({unit})
@@ -392,7 +404,7 @@ function Editor({
               {rows.map((p) => (
                 <tbody key={p.id} className="border-t border-line">
                   <tr>
-                    <td colSpan={5} className="bg-panel text-left font-medium">
+                    <td colSpan={4 + visibleSources.length} className="bg-panel text-left font-medium">
                       <label>
                         <input
                           type="checkbox"
@@ -409,7 +421,11 @@ function Editor({
                   {p.rows.map((r) => (
                     <tr key={r.id}>
                       <td className="sticky left-0 bg-white text-left">{r.label || "—"}</td>
-                      <td>{r.prices[from]}</td>
+                      {visibleSources.map((k) => (
+                        <td key={k} className={k === from ? "bg-emerald-50/50" : ""}>
+                          {r.prices[k] || "—"}
+                        </td>
+                      ))}
                       <td>{r.price || "—"}</td>
                       <td>{r.shipping || "—"}</td>
                       <td className="font-semibold text-emerald-900">
@@ -428,7 +444,7 @@ function Editor({
           {zh ? "取消" : "Cancel"}
         </button>
         <button className={primary} disabled={!valid || busy} onClick={confirmPrices}>
-          {zh ? "确认并同步" : "Confirm and sync"} ({selected.length})
+          {zh ? "保存" : "Save"} ({selected.length})
         </button>
       </div>
     </fieldset>

@@ -37,7 +37,7 @@ export type Product = Line & {
 };
 export const lines = (p: Product): Line[] => (p.has_variants ? p.product_variants : [p]);
 export const amount = z.string().regex(/^\d{1,8}(\.\d{1,2})?$/);
-export const changeSchema = z
+const singleChange = z
   .object({
     id: z.uuid(),
     version: z.string(),
@@ -68,6 +68,9 @@ export const changeSchema = z
       .default([]),
   })
   .strict();
+export const changeSchema = singleChange.extend({
+  markets: z.array(singleChange.pick({country:true, shipping:true, rows:true}).required({country:true})).min(1).max(32).optional(),
+});
 export type Change = z.infer<typeof changeSchema>;
 export type Patch = {
   id?: string;
@@ -117,7 +120,15 @@ export function plan(p: Product, c: Change, settings: Settings, template?: Templ
       markets[key] = applyRate(m, rate(template, key), template);
     }
   }
-  if (code) {
+  if (c.markets && (code || c.pause !== undefined || c.template || c.remove || c.shipping !== undefined ||
+      new Set(c.markets.map(m => m.country)).size !== c.markets.length))
+    throw Error("Conflicting market changes / 国家修改冲突");
+  for (const entry of c.markets ?? (code ? [c] : [])) {
+    const code = entry.country!;
+    const edits = new Map(entry.rows.map(r => [r.id, r]));
+    if (c.markets && (edits.size !== entry.rows.length || entry.rows.some(r =>
+        r.stock !== undefined || r.before !== undefined || !rows.some(row => row.id === r.id))))
+      throw Error("Invalid market variants / 国家规格无效");
     if (!markets || !enabled.includes(code)) throw Error("Market unavailable / 请先开启销售国家");
     if (c.remove) {
       delete markets[code];
@@ -126,7 +137,7 @@ export function plan(p: Product, c: Change, settings: Settings, template?: Templ
     } else {
       const market = markets[code] ?? { currency: currencies[code], items: {} };
       for (const row of rows) {
-        const edit = changes.get(row.id),
+        const edit = edits.get(row.id),
           key = priceKey(row),
           old = market.items[key];
         const price = edit?.price ?? old?.price ?? "";
@@ -146,14 +157,14 @@ export function plan(p: Product, c: Change, settings: Settings, template?: Templ
         const shipping = template ? rate(template, code) : settings[code].shipping;
         if ((!template && settings[code].tiers?.length) || c.shipping !== shipping) throw Error("Delivery rate changed / 运费已变化，请刷新");
         markets[code] = applyRate(market, shipping, template);
-      } else markets[code] = c.shipping === undefined ? market : applyRate(market, c.shipping);
+      } else markets[code] = entry.shipping === undefined ? market : applyRate(market, entry.shipping);
     }
   }
   if (markets) {
     const active = Object.fromEntries(Object.entries(markets).filter(([key]) => enabled.includes(key)));
     const issue = pricingIssue(active, enabled, rows, true);
-    if (issue && (c.template || code || c.pause === false)) throw Error(issue);
-    if (c.template || code) patch.markets = markets;
+    if (issue && (c.template || code || c.markets || c.pause === false)) throw Error(issue);
+    if (c.template || code || c.markets) patch.markets = markets;
   }
   for (const row of rows) {
     const edit = changes.get(row.id);
