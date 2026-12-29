@@ -111,8 +111,9 @@ export function MarketSettings({ initial, onSaved, coverage }: { coverage:Return
     setAmount("");
   }
 
-  async function save() {
-    if (missing.length) {
+  async function save(rule?: Settings[string]) {
+    const next = rule ? { ...saved, [editing]: rule } : settings;
+    if (!rule && missing.length) {
       setValidate(true);
       setFilter("all");
       setSearch("");
@@ -123,26 +124,29 @@ export function MarketSettings({ initial, onSaved, coverage }: { coverage:Return
       });
       return;
     }
-    const changed = availableCountries.filter(k=>!!settings[k]?.enabled !== !!saved[k]?.enabled);
+    const changed = availableCountries.filter(k=>!!next[k]?.enabled !== !!saved[k]?.enabled);
     if (changed.length && !confirm((zh ? "确认同步销售范围？关闭将停售，重新开启将恢复该国已有报价。无报价商品不会自动上架。" : "Sync market access? Disabling stops sales. Re-enabling restores existing quotes only.") + "\n" + changed.map(k=>(settings[k]?.enabled ? "+ " : "− ") + names.of(k)).join(", "))) return;
     saving(true);
     try {
-      const res = await fetch("/api/vendor/markets", { method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(settings) });
+      const res = await fetch("/api/vendor/markets", { method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(next) });
       if(res.status===409){
         toast.error(zh?"产品正在更新，请稍后再更改销售国家。":"Products are updating. Retry market changes later.");
         return;
       }
       if (!res.ok) throw Error();
-      setSaved(settings);
-      onSaved(settings);
-      setValidate(false);
+      setSaved(next);
+      if (rule) {
+        set({ ...settings, [editing]: rule });
+        edit("");
+      } else setValidate(false);
+      onSaved(next);
       toast.success(zh ? "市场设置已保存" : "Markets saved");
       router.refresh();
     } catch { toast.error(zh ? "保存失败，请重试" : "Could not save markets"); }
     finally { saving(false); }
   }
   return <div className="w-full">
-    {editing && <ShippingRules code={editing} rule={settings[editing]} close={()=>edit("")} apply={value=>{set({...settings,[editing]:value});edit("")}}/>}
+    {editing && <ShippingRules code={editing} rule={settings[editing]} close={()=>edit("")} busy={busy} apply={save}/>}
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">{zh ? "新商品销售国家" : "Countries for new products"} ({enabledCount}/{orderedCountries.length})</h2>
       <div className="flex flex-wrap gap-2">
@@ -151,7 +155,7 @@ export function MarketSettings({ initial, onSaved, coverage }: { coverage:Return
           {allOn ? <MinusCircle className="size-4" aria-hidden="true" /> : <CheckCheck className="size-4" aria-hidden="true" />}
           {allOn ? (zh ? "关闭全部" : "Disable all") : (zh ? "全部开启" : "Enable all")}{(query || filter !== "all") && ` (${orderedCountries.length})`}
         </button>
-        <button type="button" disabled={busy} onClick={save} className="rounded-md bg-[#103f27] px-4 py-2 text-[15px]! leading-6! text-white disabled:opacity-60">{zh ? "保存设置" : "Save changes"}</button>
+        <button type="button" disabled={busy} onClick={()=>save()} className="rounded-md bg-[#103f27] px-4 py-2 text-[15px]! leading-6! text-white disabled:opacity-60">{zh ? "保存设置" : "Save changes"}</button>
       </div>
     </div>
     <p className="mb-3 text-sm text-amber-800">{availableCountries.length

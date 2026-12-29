@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SheetColumns } from "./SheetColumns";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Undo2, Redo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
@@ -223,8 +223,27 @@ function Editor({
     sources.map((k) => [k, names.of(k) + " " + (zh ? "售价" : "price") + " " + currencies[k]]),
   );
   const action = method || (same ? "copy" : "fx");
+  const manual = action === "manual";
+  type Prices = Record<string, string>;
+  const [prices, setPrices] = useState<Prices>({});
+  const undo = useRef<Prices[]>([]),
+    redo = useRef<Prices[]>([]);
+  function write(next: Prices) {
+    undo.current.push(prices);
+    if (undo.current.length > 60) undo.current.shift();
+    redo.current = [];
+    setPrices(next);
+  }
+  function step(back: boolean) {
+    const previous = (back ? undo : redo).current.pop();
+    if (!previous) return;
+    (back ? redo : undo).current.push(prices);
+    setPrices(previous);
+  }
+  const validPrice = (v: string) =>
+    Number(v) > 0 && (unit === "JPY" ? /^\d{1,8}$/ : /^\d{1,8}(\.\d{1,2})?$/).test(v);
   useEffect(() => {
-    if (!base || same) return;
+    if (!base || same || manual) return;
     let active = true;
     read("/api/vendor/markets/rate?base=" + base + "&quote=" + unit)
       .then((d) => {
@@ -236,22 +255,27 @@ function Editor({
     return () => {
       active = false;
     };
-  }, [pair, base, same, unit]);
+  }, [pair, base, same, unit, manual]);
   const rate = same ? 1 : fx?.pair === pair ? fx.rate : 0;
   const delta = action === "percent" ? (percent.trim() ? Number(percent) : NaN) : 0;
   const visible = items.filter(
     (p) =>
       p.title.toLowerCase().includes(query.trim().toLowerCase()) &&
       p.rows.length &&
-      p.rows.every((r) => Number(r.prices[from]) > 0),
+      (manual || p.rows.every((r) => Number(r.prices[from]) > 0)),
   );
   const rows = visible.map((p) => ({
     ...p,
     rows: p.rows.map((r) => {
-      const price = quotePrice(r.prices[from], rate, delta, unit);
-      return { ...r, price, shipping: shippingFor(settings[target], price) };
+      const price = manual
+        ? validPrice(prices[r.id])
+          ? prices[r.id]
+          : ""
+        : quotePrice(r.prices[from], rate, delta, unit);
+      return { ...r, price, shipping: price ? shippingFor(settings[target], price) : "" };
     }),
   }));
+  const order = rows.flatMap((p) => p.rows.map((r) => r.id));
   const selected = rows.filter((p) => ids.includes(p.id));
   const valid = selected.length > 0 && selected.every((p) => p.rows.every((r) => !!r.price && !!r.shipping));
   function confirmPrices() {
@@ -277,7 +301,23 @@ function Editor({
   }
 
   return (
-    <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-4">
+    <fieldset
+      disabled={busy}
+      onKeyDown={(e) => {
+        if (
+          !manual ||
+          !(e.ctrlKey || e.metaKey) ||
+          (e.target instanceof HTMLInputElement && e.target.type === "search")
+        )
+          return;
+        const key = e.key.toLowerCase();
+        if (key === "z" || key === "y") {
+          e.preventDefault();
+          step(key === "z" && !e.shiftKey);
+        }
+      }}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto p-4"
+    >
       {status ? (
         <p>
           {status === "loading"
@@ -288,17 +328,49 @@ function Editor({
               ? "加载失败，请关闭后重试"
               : "Could not load prices. Close and retry."}
         </p>
-      ) : !from ? (
+      ) : !from && !manual ? (
         <p>{zh ? "暂无可用的来源报价" : "No source quotes available"}</p>
       ) : (
         <>
           <div className="flex flex-wrap items-end gap-3">
             <p className="mr-auto py-2">
-              {zh ? "参考国家" : "Price source"} · {names.of(from)} ({base})
+              {manual
+                ? zh
+                  ? "手动填写商品价，不含运费"
+                  : "Enter prices excluding delivery"
+                : (zh ? "参考国家" : "Price source") + " · " + names.of(from) + " (" + base + ")"}
             </p>
+            {manual && (
+              <>
+                <button
+                  className={button}
+                  disabled={!undo.current.length}
+                  title={zh ? "撤销" : "Undo"}
+                  onClick={() => step(true)}
+                >
+                  <Undo2 size={16} />
+                </button>
+                <button
+                  className={button}
+                  disabled={!redo.current.length}
+                  title={zh ? "重做" : "Redo"}
+                  onClick={() => step(false)}
+                >
+                  <Redo2 size={16} />
+                </button>
+              </>
+            )}
             <label>
               {zh ? "快速定价" : "Pricing method"}
-              <select className={field} value={action} onChange={(e) => mode(e.target.value)}>
+              <select
+                className={field}
+                value={action}
+                onChange={(e) => {
+                  mode(e.target.value);
+                  select([]);
+                }}
+              >
+                <option value="manual">{zh ? "手动输入" : "Manual entry"}</option>
                 <option disabled={!same} value="copy">
                   {zh ? "复制同币种商品价" : "Copy same-currency price"}
                 </option>
@@ -330,7 +402,7 @@ function Editor({
               toggle={(k) => hide(hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k])}
             />
           </div>
-          {!same && (
+          {!manual && !same && (
             <p className="mt-2 text-xs" role="status">
               {rate
                 ? `Frankfurter · ${fx?.date} · 1 ${base} = ${rate} ${unit}`
@@ -355,11 +427,11 @@ function Editor({
           />
           <p className="my-2 text-xs text-slate-600">
             {zh
-              ? `匹配 ${rows.length} / 待报价 ${items.length}，每批最多 100 件。仅使用参考商品价，不含原运费。`
-              : `${rows.length} of ${items.length} missing quotes match. Up to 100 products per batch. Source shipping excluded.`}
+              ? `匹配 ${rows.length} / 待报价 ${items.length}，每批最多 100 件。`
+              : `${rows.length} of ${items.length} missing quotes match. Up to 100 products per batch.`}
           </p>
           <div className="min-h-48 flex-1 overflow-auto border border-line">
-            <table className="w-full min-w-[650px] text-right text-sm tabular-nums [&_td]:border-b [&_td]:border-line [&_td]:p-2 [&_th]:p-2">
+            <table className="w-full min-w-[650px] text-right text-sm tabular-nums [&_th]:border-line [&_th]:border-r [&_th]:border-b [&_td]:border-r [&_td]:border-b [&_td]:border-line [&_td]:p-2 [&_th]:p-2">
               <thead className="sticky top-0 z-10 bg-panel">
                 <tr>
                   <th className="text-left">
@@ -376,6 +448,7 @@ function Editor({
                     <th key={k} className="whitespace-nowrap">
                       <label className="cursor-pointer">
                         <input
+                          disabled={manual}
                           type="radio"
                           name="source"
                           className="accent-emerald-800"
@@ -426,7 +499,69 @@ function Editor({
                           {r.prices[k] || "—"}
                         </td>
                       ))}
-                      <td>{r.price || "—"}</td>
+                      <td className={manual ? "p-0!" : ""}>
+                        {manual ? (
+                          <input
+                            inputMode="decimal"
+                            aria-label={[p.title, r.label, names.of(target), unit].join(" ")}
+                            className="w-full min-w-28 bg-emerald-50/40 p-2 text-right tabular-nums outline-none focus:ring-2 focus:ring-inset focus:ring-emerald-700 aria-invalid:bg-red-50"
+                            value={prices[r.id] ?? ""}
+                            placeholder="0"
+                            aria-invalid={!!prices[r.id] && !r.price}
+                            data-quote={r.id}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onChange={(e) =>
+                              write({ ...prices, [r.id]: e.target.value.trim().replace(",", ".") })
+                            }
+                            onCopy={(e) => {
+                              const el = e.currentTarget;
+                              if (el.selectionStart === el.selectionEnd) {
+                                e.preventDefault();
+                                e.clipboardData.setData("text/plain", el.value);
+                              }
+                            }}
+                            onPaste={(e) => {
+                              e.preventDefault();
+                              const values = e.clipboardData
+                                .getData("text/plain")
+                                .replace(/\r\n?/g, "\n")
+                                .replace(/\n$/, "")
+                                .split("\n")
+                                .map((v) => v.trim().replace(",", "."));
+                              const start = order.indexOf(r.id);
+                              if (
+                                start + values.length > order.length ||
+                                values.some((v) => !validPrice(v))
+                              ) {
+                                toast.error(
+                                  zh
+                                    ? "请粘贴一列有效的正数金额，行数不能超过剩余规格。"
+                                    : "Paste one column of positive prices within the remaining rows.",
+                                );
+                                return;
+                              }
+                              const next = { ...prices };
+                              values.forEach((v, i) => (next[order[start + i]] = v));
+                              write(next);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing) return;
+                              if (!["Enter", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+                              e.preventDefault();
+                              const offset =
+                                e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey) ? -1 : 1;
+                              const id = order[order.indexOf(r.id) + offset];
+                              if (id)
+                                e.currentTarget
+                                  .closest("table")
+                                  ?.querySelector<HTMLInputElement>('[data-quote="' + id + '"]')
+                                  ?.focus();
+                            }}
+                          />
+                        ) : (
+                          r.price || "—"
+                        )}
+                      </td>
                       <td>{r.shipping || "—"}</td>
                       <td className="font-semibold text-emerald-900">
                         {r.price ? total(r.price, r.shipping) : "—"}
