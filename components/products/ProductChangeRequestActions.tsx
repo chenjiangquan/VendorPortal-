@@ -38,8 +38,7 @@ export function ProductChangeRequestActions({
 
   return (
     <section className="mb-5 rounded-2xl border border-line bg-white p-5 shadow-sm">
-      <h2 className="font-semibold text-ink">{t("product.changeRequestsTitle")}</h2>
-      <p className="mt-2 text-sm text-slate-500">{t("product.changeRequestsHelp")}</p>
+      <h2 className="font-semibold text-ink">{t("product.filterDraft")}</h2>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {hasPendingEdit ? (
           <span className="rounded-xl bg-violet-100 px-4 py-2 text-sm font-semibold text-violet-800">{t("product.filterUpdatePending")}</span>
