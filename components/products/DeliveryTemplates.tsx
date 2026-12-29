@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { enabledMarkets, currencies, type Settings, type Pricing } from "@/lib/market-pricing";
 import { applyRate, type Template } from "@/lib/product-batch";
+import { useCoverage, PricingDialog } from "./QuickPricing";
 import { MarketSettings } from "./MarketPricing";
 import { Copy, Trash2 } from "lucide-react";
 
@@ -20,7 +21,7 @@ export async function send(body: unknown) {
   if (!res.ok) throw Error(json.error);
   return json;
 }
-export function Progress({ batch }: { batch: string }) {
+export function Progress({ batch, onDone }: { batch: string; onDone?:()=>void }) {
   const router = useRouter(),
     zh = useI18n().language === "zh";
   const [states, change] = useState<string[]>([]);
@@ -43,7 +44,7 @@ export function Progress({ batch }: { batch: string }) {
       change(items);
       if (items.every((x) => x === "done" || x === "failed")) {
         stop = true;
-        if (pending) router.refresh();
+        if (pending) { router.refresh(); onDone?.(); }
       } else pending = true;
     }
     void poll();
@@ -54,7 +55,7 @@ export function Progress({ batch }: { batch: string }) {
       stop = true;
       clearInterval(interval);
     };
-  }, [batch, current, router]);
+  }, [batch, current, router, onDone]);
   if (!current || !states.length) return null;
   const failed = states.filter((x) => x === "failed").length,
     done = states.filter((x) => x === "done").length;
@@ -135,6 +136,9 @@ export function DeliverySettings({ initial }: { initial: Settings }) {
   const [tab, select] = useState(false);
   const [dirty, mark] = useState(false);
   const [settings, set] = useState(initial);
+  const coverage = useCoverage();
+  const [batch,track]=useState("");
+  const [targets,open]=useState<string[]>([]);
   return (
     <>
       <div className="mb-5 flex gap-2">
@@ -156,7 +160,16 @@ export function DeliverySettings({ initial }: { initial: Settings }) {
       {tab ? (
         <Templates settings={settings} mark={mark} />
       ) : (
-        <MarketSettings initial={settings} mark={mark} onSaved={set} />
+        <>
+          {batch && <Progress key={batch} batch={batch} onDone={coverage.reload}/>}
+          <MarketSettings initial={settings} mark={mark} coverage={coverage} onSaved={next=>{
+            const added=enabledMarkets(next).filter(k=>!settings[k]?.enabled);
+            set(next);
+            if(added.length) open(added);
+          }} />
+          {(!!targets.length || !!coverage.target) && <PricingDialog targets={targets} coverage={coverage} settings={settings}
+            close={()=>{open([]);coverage.start("")}} submit={async changes=>track((await send({action:"save",changes})).batch)}/>}
+        </>
       )}
     </>
   );

@@ -7,7 +7,7 @@ registerHooks({
     return next(name === "./market-pricing" ? name + ".ts" : name, ctx);
   },
 });
-const { plan, adjust, changeSchema, delivered } = await import("../lib/product-batch.ts");
+const { quotePrice, plan, adjust, changeSchema, delivered } = await import("../lib/product-batch.ts");
 const id = crypto.randomUUID(),
   key = priceKey({});
 const us = { currency: "USD", items: { [key]: { price: "500", shipping: "50", compare: "650" } } };
@@ -82,4 +82,38 @@ test("reject stale, foreign and invalid input", () => {
     { country: "US", shipping: "-1" },
   ])
     assert.throws(() => apply(bad));
+});
+test("quick quotes convert only base prices and round once", () => {
+  assert.equal(quotePrice("500",1,0,"USD"),"500.00");
+  assert.equal(quotePrice("500",0.78,0,"GBP"),"390.00");
+  assert.equal(quotePrice("500",0.78,10,"GBP"),"429.00");
+  assert.equal(quotePrice("500",0,0,"GBP"),"");
+  assert.equal(quotePrice("500",1,-100,"USD"),"");
+});
+test("missing-only quotes preserve prior shipping and reject stale or ineligible products", () => {
+  const change={country:"CA",missingOnly:true,shipping:"70",rows:[{id,price:"500"}]};
+  const m=apply(change).markets;
+  assert.deepEqual(m.US,us);
+  assert.equal(delivered(m.CA.items[key]),"570.00");
+  for(const product of [{...p,market_pricing:null},{...p,market_pricing:m},{...p,vendor_paused:true},{...p,updated_at:"v2"}])
+    assert.throws(()=>apply(change,product));
+  assert.throws(()=>apply({...change,shipping:"45"}));
+  const t={id:crypto.randomUUID(),revision:crypto.randomUUID(),rates:{US:"90",CA:"25"}};
+  const request={...change,template:t.id,revision:t.revision,shipping:"25"};
+  const linked=apply(request,p,t).markets;
+  assert.deepEqual(linked.US,us);
+  assert.equal(linked.CA.template,t.id);
+  assert.equal(delivered(linked.CA.items[key]),"525.00");
+  assert.throws(()=>apply(request,p,{...t,revision:crypto.randomUUID()}));
+});
+test("missing-only requires every variant before a new market can be added", () => {
+  const variants = ["180", "200"].map(option1_value => ({id:crypto.randomUUID(), option1_value}));
+  const product = {...p, has_variants:true, product_variants:variants, market_pricing:{US:{
+    currency:"USD", items:Object.fromEntries(variants.map(v=>[priceKey(v),us.items[key]]))
+  }}};
+  const change = {country:"CA",missingOnly:true,shipping:"70",rows:variants.map(v=>({id:v.id,price:"500"}))};
+  assert.throws(()=>apply({...change,rows:change.rows.slice(1)},product));
+  const result = apply(change,product);
+  assert.deepEqual(result.markets.US,product.market_pricing.US);
+  assert.equal(Object.keys(result.markets.CA.items).length,2);
 });

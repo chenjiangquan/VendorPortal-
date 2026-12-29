@@ -47,6 +47,7 @@ export const changeSchema = z
       .string()
       .regex(/^[A-Z]{2}$/)
       .optional(),
+    missingOnly: z.literal(true).optional(),
     remove: z.boolean().optional(),
     shipping: amount.optional(),
     rows: z
@@ -103,10 +104,13 @@ export function plan(p: Product, c: Change, settings: Settings, template?: Templ
   }
   const markets = p.market_pricing && pricingSchema.parse(p.market_pricing);
   const code = c.country;
+  if (c.missingOnly && (!markets || !code || markets[code] || p.vendor_paused || c.remove ||
+      c.pause !== undefined || c.rows.some(r=>r.stock !== undefined) || !Object.keys(markets).length))
+    throw Error("Not eligible / 仅可补充缺失的国家报价");
   if (c.template) {
     if (!markets || !template || template.id !== c.template || c.revision !== template.revision)
       throw Error("Template changed / 模板已变化，请刷新");
-    for (const [key, m] of Object.entries(markets)) {
+    if (!c.missingOnly) for (const [key, m] of Object.entries(markets)) {
       if (!enabled.includes(key)) continue;
       markets[key] = applyRate(m, rate(template, key), template);
     }
@@ -129,7 +133,11 @@ export function plan(p: Product, c: Change, settings: Settings, template?: Templ
           shipping: old?.shipping ?? settings[code].shipping,
         };
       }
-      markets[code] = c.shipping === undefined ? market : applyRate(market, c.shipping);
+      if (c.missingOnly) {
+        const shipping = template ? rate(template, code) : settings[code].shipping;
+        if (c.shipping !== shipping) throw Error("Delivery rate changed / 运费已变化，请刷新");
+        markets[code] = applyRate(market, shipping, template);
+      } else markets[code] = c.shipping === undefined ? market : applyRate(market, c.shipping);
     }
   }
   if (markets) {
@@ -176,4 +184,11 @@ export function adjust(value: string, mode: string, input: string, ends99 = fals
 }
 export function delivered(item: { price: string; shipping: string }) {
   return item.price && item.shipping ? total(item.price, item.shipping) : "";
+}
+export function quotePrice(base: string, fx: number, percent: number, currency: string) {
+  if (!(Number(base)>0 && fx>0 && percent > -100)) return "";
+  const scale = currency === "JPY" ? 1 : 100;
+  const value = Number(base) * fx * (1 + percent / 100);
+  const rounded = Math.round((value + Number.EPSILON * value) * scale) / scale;
+  return rounded > 0 && rounded < 1e8 ? rounded.toFixed(scale === 1 ? 0 : 2) : "";
 }

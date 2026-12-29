@@ -26,7 +26,7 @@ export async function PUT(request: Request) {
         const {data:active}=await createAdminClient().from("product_jobs").select("id").eq("vendor_id",ctx.vendor.id)
           .in("state",["running","queued"]).neq("kind","audit").limit(1).throwOnError();
         if(active.length)return Response.json({error:"Product updates in progress"},{status:409});
-        await updateMarketAccess(shopifyGraphQL, ctx.vendor.id, parsed.data);
+        await updateMarketAccess(shopifyGraphQL, ctx.vendor.id, parsed.data, previous);
       }
     } catch {
       return Response.json({ error: "Catalog changes not confirmed. Retry to reconcile." }, { status: 502 });

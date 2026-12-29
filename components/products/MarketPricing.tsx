@@ -1,5 +1,6 @@
 "use client";
 
+import type { useCoverage } from "./QuickPricing";
 import Link from "next/link";
 import { CheckCheck, MinusCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -36,7 +37,7 @@ const orderedCountries = [
   ...configurableCountries.filter(code => !priority.includes(code))
 ];
 
-export function MarketSettings({ initial, mark, onSaved }: { initial: Settings; mark:(v:boolean)=>void; onSaved:(value:Settings)=>void }) {
+export function MarketSettings({ initial, mark, onSaved, coverage }: { coverage:ReturnType<typeof useCoverage>; initial: Settings; mark:(v:boolean)=>void; onSaved:(value:Settings)=>void }) {
   const { language } = useI18n();
   const zh = language === "zh";
   const names = new Intl.DisplayNames(language, { type: "region" });
@@ -120,6 +121,8 @@ export function MarketSettings({ initial, mark, onSaved }: { initial: Settings; 
       });
       return;
     }
+    const changed = availableCountries.filter(k=>!!settings[k]?.enabled !== !!saved[k]?.enabled);
+    if (changed.length && !confirm((zh ? "确认同步销售范围？关闭将停售，重新开启将恢复该国已有报价。无报价商品不会自动上架。" : "Sync market access? Disabling stops sales. Re-enabling restores existing quotes only.") + "\n" + changed.map(k=>(settings[k]?.enabled ? "+ " : "− ") + names.of(k)).join(", "))) return;
     saving(true);
     try {
       const res = await fetch("/api/vendor/markets", { method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(settings) });
@@ -179,6 +182,11 @@ export function MarketSettings({ initial, mark, onSaved }: { initial: Settings; 
     {validate && missing.length > 0 && <p className="mb-3 text-sm text-red-700" role="alert">
       {zh ? `还有 ${missing.length} 个国家未填运费，包邮请填 0。` : `Missing delivery rates: ${missing.length}. Enter 0 for free delivery.`}
     </p>}
+    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+      <strong>{zh?"产品覆盖情况":"Product coverage"}</strong>
+      {coverage.data ? (zh ? `仅统计未停售、无待审申请的在线分国定价商品（${coverage.data.total}）。旧版统一定价商品（${coverage.data.legacy}）保持不变。` : `Active market-priced products without pending reviews: ${coverage.data.total}. Legacy products unchanged: ${coverage.data.legacy}.`) : coverage.status}
+      <button type="button" onClick={coverage.reload} className="underline">{zh?"刷新":"Refresh"}</button>
+    </div>
     <div ref={list} className="divide-y divide-line rounded-lg border border-line bg-white">
       {!countries.length && <p className="p-4 text-sm">{zh ? "未找到国家" : "No countries found"}</p>}
       {countries.map(code => {
@@ -191,6 +199,13 @@ export function MarketSettings({ initial, mark, onSaved }: { initial: Settings; 
           <span className="flex-1 text-sm font-semibold">{name} · {currency}</span>
           {!!availableCountries.length && !availableCountries.includes(code) &&
             <span className="text-xs text-amber-800">{zh ? "仅预设" : "Preview only"}</span>}
+          {row.enabled && coverage.data && <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span>{zh?"已报价":"Quoted"} {coverage.data.counts[code]??0}/{coverage.data.total}</span>
+            {(coverage.data.counts[code]??0)<coverage.data.total && availableCountries.includes(code) &&
+              <button type="button" disabled={busy||dirty} className="font-medium text-emerald-900 underline disabled:opacity-50" onClick={()=>coverage.start(code)}>
+                {zh?"补充报价":"Add quotes"} ({coverage.data.total-(coverage.data.counts[code]??0)})
+              </button>}
+          </div>}
           {row.enabled && <Amount label={zh ? "默认单件运费" : "Default delivery per item"} currency={currency} value={row.shipping} yen={code==="JP"} disabled={busy}
               invalid={validate && !row.shipping}
               change={shipping=>set({...settings,[code]:{...row,shipping}})} />}

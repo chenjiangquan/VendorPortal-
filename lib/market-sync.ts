@@ -56,7 +56,7 @@ export async function syncDraftMarkets(graph: Graph, product: PortalProduct & {h
   await limitCatalogs(graph, gid, allowed);
 }
 
-export async function updateMarketAccess(graph: Graph, vendor: string, settings: Settings) {
+export async function updateMarketAccess(graph: Graph, vendor: string, settings: Settings, previous: Settings) {
   await requireActiveCatalogs(graph);
   const db = createAdminClient();
   const enabled = enabledMarkets(settings);
@@ -67,8 +67,9 @@ export async function updateMarketAccess(graph: Graph, vendor: string, settings:
       .order("id").range(start,start+99);
     if (error) throw error;
     for (const product of data) {
-      const remote = await inspectProduct(graph, product);
       const quoted = Object.keys(pricingSchema.parse(product.market_pricing));
+      if (!quoted.some(code => !!previous[code]?.enabled !== !!settings[code]?.enabled)) continue;
+      const remote = await inspectProduct(graph, product);
       const allowed = countryAccess(quoted, enabled);
       // A country cannot be re-opened using Shopify's converted fallback price.
       for (const code of allowed) {

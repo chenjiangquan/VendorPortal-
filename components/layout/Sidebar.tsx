@@ -97,24 +97,24 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
   return (
     <>
     <button aria-expanded={expanded} aria-label={expanded?t("common.close"):t("nav.menu")} className="fixed left-2 top-3 z-[60] p-2 md:hidden" onClick={()=>setExpanded(!expanded)}>
-      {expanded?<X size={21}/>:<Menu size={21}/>}
+      {expanded?<X className="text-white" size={21}/>:<Menu size={21}/>}
     </button>
     {expanded && <button tabIndex={-1} className="fixed inset-0 z-40 bg-black/20 md:hidden" aria-label={t("common.close")} onClick={()=>setExpanded(false)}/>}
-    <aside className={cn("fixed inset-y-0 left-0 z-50 w-64 flex-col overflow-y-auto border-r border-line bg-white px-4 py-4 md:flex",expanded?"flex":"hidden")}>
-      <Link href={`/${role}`} className="flex items-center gap-2 pl-8 text-lg font-semibold text-ink md:pl-2">
+    <aside className={cn("fixed inset-y-0 left-0 z-50 w-64 flex-col overflow-y-auto bg-[#1a1a1a] text-white px-4 py-4 md:flex",expanded?"flex":"hidden")}>
+      <Link href={`/${role}`} className="flex items-center gap-2 pl-8 text-lg font-semibold text-white md:pl-2">
         <span className="grid size-9 place-items-center bg-[#103f27] text-sm font-bold text-white">DSH</span>Vendor Portal
       </Link>
       <nav className="mt-6 space-y-1">
         {items.map((item) => {
           const Icon = item.icon;
           if (item.href === "/vendor/products") return (
-            <details key={item.href} open={pathname.startsWith(item.href)} className="group text-sm text-stone-700">
-              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 font-medium hover:bg-panel">
+            <details key={item.href} open={pathname.startsWith(item.href)} className="group text-sm text-white">
+              <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 font-medium hover:bg-[#333333]">
                 <Package size={18}/>{t("nav.products")}<ChevronDown size={16} className="ml-auto group-open:rotate-180"/>
               </summary>
               {([["","nav.upload"],["/inventory","nav.inventory"]] as const).map(([path,label])=>
                 <Link key={path} href={item.href+path} prefetch={false} onClick={()=>setExpanded(false)}
-                  className={cn("flex items-center gap-2 rounded-lg py-2 pl-10 pr-3 hover:bg-panel",pathname===item.href+path&&"bg-[#e5efdf] font-semibold text-[#103f27]")}>
+                  className={cn("flex items-center gap-2 rounded-lg py-2 pl-10 pr-3 hover:bg-[#333333]",pathname===item.href+path&&"bg-[#404040] font-semibold text-white")}>
                   {t(label)}<Pending/>
                 </Link>)}
             </details>
@@ -130,7 +130,7 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
               onMouseEnter={()=>{if(role==="vendor")setIntent(item.href);}}
               onMouseLeave={()=>setIntent("")}
               onClick={()=>setExpanded(false)}
-              className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stone-700 hover:bg-panel", active && "bg-[#e5efdf] font-semibold text-[#103f27] hover:bg-[#dcead5]")}
+              className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-white hover:bg-[#333333]", active && "bg-[#404040] font-semibold text-white hover:bg-[#454545]")}
             >
               <Icon className="size-[18px] shrink-0" />
               <span>{item.labelKey==="sync"?(language==="zh"?"同步中心":"Sync centre"):t(item.labelKey as any)}</span>
@@ -143,18 +143,18 @@ export function Sidebar({ role, supportInbox=false }: { role: "admin" | "vendor"
             </Link>
           );
         })}
-        {role==="vendor" && <details open={pathname==="/vendor/help"||pathname==="/vendor/contact"} className="group border-t border-line pt-2 text-sm text-stone-700">
-          <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 font-medium hover:bg-panel">
+        {role==="vendor" && <details open={pathname==="/vendor/help"||pathname==="/vendor/contact"} className="group border-t border-white/15 pt-2 text-sm text-white">
+          <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 font-medium hover:bg-[#333333]">
             <CircleHelp size={18}/>{t("help.liveChat")}<ChevronDown size={16} className="ml-auto group-open:rotate-180"/>
           </summary>
           {(["contact","help"] as const).map(page=>
             <Link key={page} href={"/vendor/"+page} onClick={()=>setExpanded(false)}
-              className={cn("flex items-center rounded-lg py-2 pl-10 pr-3 hover:bg-panel",pathname==="/vendor/"+page && "bg-[#e5efdf] font-semibold text-[#103f27]")}>
+              className={cn("flex items-center rounded-lg py-2 pl-10 pr-3 hover:bg-[#333333]",pathname==="/vendor/"+page && "bg-[#404040] font-semibold text-white")}>
               {t(page==="contact"?"help.contact":"help.centre")}<Pending/>
             </Link>)}
         </details>}
         {role==="vendor"&&<Link href="/vendor/change-password" onClick={()=>setExpanded(false)}
-          className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stone-700 hover:bg-panel",pathname==="/vendor/change-password" && "bg-[#e5efdf] text-[#103f27]")}>
+          className={cn("flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-white hover:bg-[#333333]",pathname==="/vendor/change-password" && "bg-[#404040] text-white")}>
           <KeyRound size={18}/>{t("nav.changePassword")}<Pending/>
         </Link>}
       </nav>
